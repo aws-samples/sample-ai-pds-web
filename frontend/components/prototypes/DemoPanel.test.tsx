@@ -115,21 +115,26 @@ describe("DemoPanel", () => {
     expect(screen.getByRole("button", { name: "모두 추가" })).toBeDisabled();
   });
 
-  it("generates on first open when nothing was suggested yet", async () => {
+  it("generates only when asked, never on open", async () => {
     vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
     vi.spyOn(api, "getDemoTasks").mockResolvedValue({ suggestion: null, stale: false, building: false });
     const gen = vi.spyOn(api, "suggestDemoTasks").mockResolvedValue(FRESH);
     render(<DemoPanel projectId={PID} slug={SLUG} />);
-    expect(await screen.findByRole("checkbox", { name: /연락 결과 남기기/ })).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "과업 제안받기" });
+    expect(gen).not.toHaveBeenCalled();
+    await userEvent.click(button);
     expect(gen).toHaveBeenCalledWith(PID, SLUG, false);
+    expect(await screen.findByRole("checkbox", { name: /연락 결과 남기기/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "과업 제안받기" })).not.toBeInTheDocument();
   });
 
-  it("waits for a running build instead of suggesting", async () => {
+  it("cannot be asked for while a build is running", async () => {
     vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
     vi.spyOn(api, "getDemoTasks").mockResolvedValue({ suggestion: null, stale: false, building: true });
     const gen = vi.spyOn(api, "suggestDemoTasks");
     render(<DemoPanel projectId={PID} slug={SLUG} />);
-    expect(await screen.findByText(/빌드가 끝나면 과업을 제안합니다/)).toBeInTheDocument();
+    expect(await screen.findByText(/빌드가 끝나면 과업을 제안받을 수 있습니다/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "과업 제안받기" })).toBeDisabled();
     expect(gen).not.toHaveBeenCalled();
   });
 

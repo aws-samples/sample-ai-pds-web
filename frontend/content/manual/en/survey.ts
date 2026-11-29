@@ -130,14 +130,14 @@ record it under **Demo notes** in the **Validation** area. Record participants b
 (no names), each task they tried with an outcome (done, stuck, not tried) and a note, and what
 you observed.
 
-If you are not sure what to ask people to try, use **Suggested tasks**. When the panel first opens,
-candidates are drawn from the spec's features, flows and validation hypothesis, the change history
+If you are not sure what to ask people to try, press **Suggest tasks** under **Suggested tasks**.
+Candidates are drawn from the spec's features, flows and validation hypothesis, the change history
 and the pain point analysis, each tagged with the pain point it checks. Only the tasks you tick are
 added, and you can edit their wording. An outcome has no default — it must be picked before
 saving. The list does not change by itself when a build session changes the spec or the change
 history; it stays put so several participants can be compared on the same tasks, and **Suggest
 again** gets a list for the current build when you choose. While a build is in progress,
-suggestions wait until it finishes.
+suggesting waits until it finishes.
 
 Every save is written next to the spec as \`demo-notes.md\`, with the build generation that was
 shown. **Bring into Discovery** fills a request into the workspace input, and the agent reads the
