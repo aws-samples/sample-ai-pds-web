@@ -28,12 +28,13 @@ beforeEach(() => {
 });
 
 describe("DemoPanel", () => {
-  it("saves a demo with roles and tasks, then offers to bring it into Discovery", async () => {
+  it("saves a demo with roles and tasks and tells the reflect box", async () => {
     vi.spyOn(api, "listDemoRecords")
       .mockResolvedValueOnce({ records: [], path: null })
       .mockResolvedValue({ records: [RECORD], path: PATH });
     const add = vi.spyOn(api, "addDemoRecord").mockResolvedValue({ record: RECORD, path: PATH });
-    render(<DemoPanel projectId={PID} slug={SLUG} />);
+    const onChanged = vi.fn();
+    render(<DemoPanel projectId={PID} slug={SLUG} onChanged={onChanged} />);
 
     const save = await screen.findByRole("button", { name: "시연 기록 저장" });
     // Nothing to save until a participant role is given.
@@ -53,8 +54,9 @@ describe("DemoPanel", () => {
     const list = await screen.findByRole("list", { name: "저장된 시연 기록" });
     expect(list).toHaveTextContent("gen 2");
     expect(list).toHaveTextContent("오늘 할 일 찾기: 막힘");
-    const reflect = screen.getByRole("link", { name: "Discovery에 반영하기" });
-    expect(decodeURIComponent(reflect.getAttribute("href")!)).toContain(PATH);
+    expect(onChanged).toHaveBeenCalled();
+    // The request to Discovery lives in ReflectPanel, which can name the survey too.
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("lets a record be deleted", async () => {

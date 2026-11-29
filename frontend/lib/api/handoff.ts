@@ -9,7 +9,7 @@ import type { QuestionOption } from "./types";
 
 export type Origin = "A.1" | "A.2" | "A" | "B" | "EP1";
 export type SectionStatus = "sourced" | "partial" | "missing" | "derived";
-export type ValidationStatus = "validated" | "survey" | "planned" | "none";
+export type ValidationStatus = "validated" | "feedback" | "planned" | "none";
 
 /** The order of PRD sections. Same as the server's handoff/readiness.SECTIONS. */
 export const SECTION_KEYS = [

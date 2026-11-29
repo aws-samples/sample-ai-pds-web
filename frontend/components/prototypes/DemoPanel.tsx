@@ -12,7 +12,6 @@
 // costs no model call. They are candidates to tick, not pre-filled rows, and a task's outcome
 // starts unpicked: a default of "done" would be saved unchecked in a busy workshop and read by
 // Step 6 as evidence.
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   addDemoRecord, deleteDemoRecord, getDemoTasks, listDemoRecords, suggestDemoTasks,
@@ -35,27 +34,26 @@ const BUILD_POLL_MS = 15_000;
 const input = "rounded-lg border border-slate-200 px-2 py-1 text-xs";
 const smallButton = "px-2 py-1 rounded-lg border border-slate-200 text-xs hover:bg-slate-50 disabled:opacity-50";
 
-export function DemoPanel({ projectId, slug, readOnly = false }: {
+export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
   projectId: string;
   slug: string;
+  /** Called after a record is saved or deleted, so the reflect box re-reads the evidence. */
+  onChanged?: () => void;
   /** Viewer member — sees the records, cannot add or delete. */
   readOnly?: boolean;
 }) {
   const t = useT();
   const [records, setRecords] = useState<DemoRecord[]>([]);
-  const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [participants, setParticipants] = useState<ParticipantDraft[]>([{ ...EMPTY_PARTICIPANT }]);
   const [tasks, setTasks] = useState<TaskDraft[]>([{ ...EMPTY_TASK }]);
   const [notes, setNotes] = useState("");
-  const [saved, setSaved] = useState(false);
 
   const reload = useCallback(async () => {
     try {
       const body = await listDemoRecords(projectId, slug);
       setRecords(body.records);
-      setPath(body.path);
     } catch {
       setError(t("demo.loadFailed"));
     }
@@ -141,14 +139,13 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
     setBusy(true);
     setError(null);
     try {
-      const body = await addDemoRecord(projectId, slug,
+      await addDemoRecord(projectId, slug,
         { participants: filledParticipants, tasks: filledTasks, notes: notes.trim() });
-      setPath(body.path);
       setParticipants([{ ...EMPTY_PARTICIPANT }]);
       setTasks([{ ...EMPTY_TASK }]);
       setNotes("");
-      setSaved(true);
       await reload();
+      onChanged?.();
     } catch {
       setError(t("demo.saveFailed"));
     } finally {
@@ -162,14 +159,13 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
     try {
       await deleteDemoRecord(projectId, slug, id);
       await reload();
+      onChanged?.();
     } catch {
       setError(t("demo.deleteFailed"));
     } finally {
       setBusy(false);
     }
   }
-
-  const draft = path ? t("demo.reflectDraft").replace("{path}", path) : "";
 
   return (
     <section className="space-y-3" aria-label={t("demo.title")}>
@@ -207,18 +203,6 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
             </li>
           ))}
         </ul>
-      )}
-
-      {path && !readOnly && (saved || records.length > 0) && (
-        <div className="rounded-lg bg-violet-50 p-3 space-y-2">
-          <p className="text-xs text-slate-600 break-all">
-            {t("demo.savedAt")} <code>{path}</code>
-          </p>
-          <Link href={`/projects/${projectId}/workspace?draft=${encodeURIComponent(draft)}`}
-                className="inline-block px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium">
-            {t("demo.reflect")}
-          </Link>
-        </div>
       )}
 
       {!readOnly && (

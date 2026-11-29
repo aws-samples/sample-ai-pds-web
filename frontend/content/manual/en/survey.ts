@@ -111,8 +111,9 @@ responses arrive and only this file is refreshed with the latest numbers. It als
 survey started — and, once closed, when it closed — so the AI can place the responses against the
 prototype's change history without asking you.
 
-The survey is not a feature that ends at a results screen. After synthesizing, **Ask to reflect results**
-takes you to the workspace chat with a request naming the aggregate file already in the input.
+The survey is not a feature that ends at a results screen. **Bring into Discovery** in **Bring validation
+feedback into Discovery**, at the bottom of the Validation area, takes you to the workspace chat with a
+request naming the aggregate file already in the input.
 Send it and the agent uses this aggregate to write the theme analysis, pain point
 validation and build decision into \`validation-results.md\` and carries them into the Discovery
 document. That synthesis is the agent's document, so synthesizing again or resetting the prototype
@@ -140,9 +141,16 @@ again** gets a list for the current build when you choose. While a build is in p
 suggesting waits until it finishes.
 
 Every save is written next to the spec as \`demo-notes.md\`, with the build generation that was
-shown. **Bring into Discovery** fills a request into the workspace input, and the agent reads the
-file as the "interviews or demos" feedback the validation rule describes and synthesizes it into
-\`validation-results.md\`. Records survive a prototype reset. Recording is optional; skipping
+shown. Send it to Discovery from the same **Bring validation feedback into Discovery** box as the
+survey, and the agent reads the file as the "interviews or demos" feedback the validation rule
+describes and synthesizes it into \`validation-results.md\`.
+
+**If you used both a survey and demos,** both appear in that box, ticked by default, and are
+synthesized together in one request. The same people may have taken part in both, so the response
+count and the demo participant count are reported separately rather than added up, and the two are
+compared per pain point for agreement or disagreement. Untick anything to leave out this time — a
+survey still collecting answers, or a demo of an older build. A left-out file is named in the request
+as left out, so whatever \`validation-results.md\` already says from it stays. Records survive a prototype reset. Recording is optional; skipping
 validation is still possible.`,
     },
   ],

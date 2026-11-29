@@ -122,10 +122,28 @@ def test_the_spec_as_built_is_the_spec_of_record():
     assert D + "prototype/spec-as-built.md" in _sections(assess(paths, {}))["scenarios"].sources
 
 
-def test_a_web_survey_alone_is_survey_evidence():
+def test_a_web_survey_alone_is_feedback_evidence():
     paths = [D + "prototypes/a/PROTOTYPE-a.md", D + "prototypes/a/survey-aggregate.md"]
     [proto] = assess(paths, {}).prototypes
-    assert proto.validation == "survey"
+    assert proto.validation == "feedback"
+    assert proto.evidence == [D + "prototypes/a/survey-aggregate.md"]
+
+
+def test_demo_notes_count_as_feedback_too():
+    """A prototype validated only by in-person demos is not "no validation"."""
+    paths = [D + "prototypes/a/PROTOTYPE-a.md", D + "prototypes/a/demo-notes.md"]
+    [proto] = assess(paths, {}).prototypes
+    assert proto.validation == "feedback"
+    assert proto.evidence == [D + "prototypes/a/demo-notes.md"]
+
+
+def test_a_survey_and_demo_notes_are_both_evidence_until_synthesized():
+    base = [D + "prototypes/a/PROTOTYPE-a.md", D + "prototypes/a/survey-aggregate.md",
+            D + "prototypes/a/demo-notes.md"]
+    [proto] = assess(base, {}).prototypes
+    assert proto.evidence == base[1:]
+    [proto] = assess(base + [D + "prototypes/a/validation-results.md"], {}).prototypes
+    assert proto.validation == "validated"
 
 
 QUESTIONS = """\

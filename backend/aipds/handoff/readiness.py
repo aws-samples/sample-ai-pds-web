@@ -69,7 +69,9 @@ _SINGLE_LETTER = re.compile(r"^([A-J])\s*(?::.*)?$", re.DOTALL)
 
 Origin = Literal["A.1", "A.2", "A", "B", "EP1"]
 SectionStatus = Literal["sourced", "partial", "missing", "derived"]
-ValidationStatus = Literal["validated", "survey", "planned", "none"]
+#: feedback: collected feedback (the survey aggregate and/or the demo notes) that Discovery has not
+#: synthesized into `validation-results.md` yet.
+ValidationStatus = Literal["validated", "feedback", "planned", "none"]
 #: Whether the spec of record reflects the change history. not_needed: there is no history (nothing changed after
 #: approval), or only a first build that followed the spec without decisions or requests · current: `spec-as-built.md` reflects up to the last history entry · missing: there is history but
 #: no `spec-as-built.md` · stale: `spec-as-built.md` stopped before the last entry.
@@ -219,12 +221,13 @@ def _prototype(pid: str, spec: str, present: set[str],
     as_built = directory + _SPEC_AS_BUILT
     history = layout.change_history_key(pid)
     results = directory + _VALIDATION_RESULTS
-    survey = layout.survey_aggregate_key(pid)
+    feedback = [key for key in (layout.survey_aggregate_key(pid), directory + layout.DEMO_NOTES)
+                if key in present]
     planned = [directory + name for name in _PLANNED if directory + name in present]
     if results in present:
         status, evidence = "validated", [results]
-    elif survey in present:
-        status, evidence = "survey", [survey]
+    elif feedback:
+        status, evidence = "feedback", feedback
     elif planned or _GLOBAL_VALIDATION_PLAN in present:
         status = "planned"
         evidence = planned or [_GLOBAL_VALIDATION_PLAN]
