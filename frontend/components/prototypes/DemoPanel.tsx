@@ -8,9 +8,10 @@
 // optional — nothing here blocks skipping validation.
 //
 // "What do I write under tasks?" was the most common question, so the panel suggests tasks drawn
-// from the project's documents (backend proto/demo_tasks.py). They are candidates to tick, not
-// pre-filled rows, and a task's outcome starts unpicked: a default of "done" would be saved
-// unchecked in a busy workshop and read by Step 6 as evidence.
+// from the project's documents (backend proto/demo_tasks.py) when asked to — opening the panel
+// costs no model call. They are candidates to tick, not pre-filled rows, and a task's outcome
+// starts unpicked: a default of "done" would be saved unchecked in a busy workshop and read by
+// Step 6 as evidence.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -86,13 +87,12 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
       const view = await getDemoTasks(projectId, slug);
       setSuggest(view);
       setSuggestError(false);
-      // Generated once on first open; after that only on request, so the list never changes
-      // under someone who is mid-demo. Viewers never get here: suggesting is a write.
-      if (!view.suggestion && !view.building) await generate(false);
+      // Only reads: generating is the user's call (a model call, and a list that must not
+      // change under someone mid-demo). Viewers never get here — they cannot ask for one.
     } catch {
       setSuggestError(true);
     }
-  }, [projectId, slug, readOnly, generate]);
+  }, [projectId, slug, readOnly]);
 
   useEffect(() => { void lookUp(); }, [lookUp]);
 
@@ -248,8 +248,9 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
                          isPicked={isPicked} onToggle={toggleSuggested}
                          onAddAll={() => addSuggested(suggest?.suggestion?.tasks ?? [])}
                          onRefresh={() => void generate(!suggest?.stale)}
-                         onRetry={() => void (suggest?.suggestion
-                           ? generate(!suggest.stale) : lookUp())} />
+                         onGenerate={() => void generate(false)}
+                         onRetry={() => void (suggest
+                           ? generate(!!suggest.suggestion && !suggest.stale) : lookUp())} />
 
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-medium text-slate-700">{t("demo.tasks")}</legend>
@@ -306,7 +307,9 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
   );
 }
 
-function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRefresh, onRetry }: {
+function SuggestionBox({
+  view, busy, failed, isPicked, onToggle, onAddAll, onRefresh, onGenerate, onRetry,
+}: {
   view: DemoTasksView | null;
   busy: boolean;
   failed: boolean;
@@ -314,6 +317,7 @@ function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRef
   onToggle: (s: SuggestedTask) => void;
   onAddAll: () => void;
   onRefresh: () => void;
+  onGenerate: () => void;
   onRetry: () => void;
 }) {
   const t = useT();
@@ -348,6 +352,15 @@ function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRef
           <button type="button" className={smallButton} onClick={onRefresh}
                   disabled={busy || view.building}>
             {t("demo.suggest.refresh")}
+          </button>
+        </div>
+      )}
+      {view && !suggestion && !busy && !failed && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] text-slate-500">{t("demo.suggest.intro")}</p>
+          <button type="button" onClick={onGenerate} disabled={view.building}
+                  className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-medium disabled:opacity-50">
+            {t("demo.suggest.generate")}
           </button>
         </div>
       )}
