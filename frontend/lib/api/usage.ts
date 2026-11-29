@@ -9,7 +9,7 @@ export const TOKEN_FIELDS = [
 ] as const;
 export type TokenField = (typeof TOKEN_FIELDS)[number];
 
-export const USAGE_SOURCES = ["discovery", "prototype", "survey", "handoff"] as const;
+export const USAGE_SOURCES = ["discovery", "prototype", "survey", "demo", "handoff"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export interface UsageBucket {

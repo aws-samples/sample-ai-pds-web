@@ -1,10 +1,11 @@
 # backend/aipds/token_usage.py — cumulative token usage per project (the admin usage screen).
 #
-# **What is metered.** Every model call a project makes, from four sources:
+# **What is metered.** Every model call a project makes, from five sources:
 #   discovery — the Discovery agent (agent/claude_driver.py)
 #   prototype — prototype build sessions (proto/builder.py)
 #   survey    — survey question generation (app.questionnaire_agent_factory)
 #   handoff   — the handoff package writer (app.handoff_writer_factory)
+#   demo      — demo task suggestions (app.demo_tasks_agent_factory)
 # The DESIGN.md token extractor is not here: it runs for the global brand profile, outside
 # any project.
 #
@@ -51,7 +52,7 @@ _log = logging.getLogger(__name__)
 #: Project-relative key. Deleting the project deletes it along with everything else.
 USAGE_KEY = "usage/tokens.json"
 
-SOURCES = ("discovery", "prototype", "survey", "handoff")
+SOURCES = ("discovery", "prototype", "survey", "handoff", "demo")
 
 #: How many recent responses to remember for de-duplication. Blocks of one response arrive
 #: back to back, so this only needs to outlast one response — the margin is for subagents

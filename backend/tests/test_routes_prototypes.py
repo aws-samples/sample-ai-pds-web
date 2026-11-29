@@ -2513,6 +2513,60 @@ def test_deleting_an_unknown_demo_record_is_404(proto_env):
         f"/projects/{PID}/prototypes/{SLUG}/demo-records/nope").status_code == 404
 
 
+def _demo_agent(monkeypatch, replies):
+    calls = []
+
+    def factory(_pid):
+        async def call(prompt):
+            calls.append(prompt)
+            return replies.pop(0)
+        return call
+    monkeypatch.setattr(app_module, "demo_tasks_agent_factory", factory)
+    return calls
+
+
+_TASKS_REPLY = json.dumps({"hypothesis": "h", "tasks": [
+    {"task": "find today's pending request", "validates": "PP#1"}]})
+
+
+def test_demo_tasks_are_suggested_once_and_then_read_back(proto_env, monkeypatch):
+    _seed_spec(proto_env["s3"])
+    calls = _demo_agent(monkeypatch, [_TASKS_REPLY])
+    url = f"/projects/{PID}/prototypes/{SLUG}/demo-tasks"
+    assert client.get(url).json() == {"suggestion": None, "stale": False, "building": False}
+    body = client.post(url).json()
+    assert body["suggestion"]["tasks"] == [
+        {"task": "find today's pending request", "validates": "PP#1"}]
+    assert client.post(url).json()["suggestion"] == body["suggestion"]
+    assert len(calls) == 1
+    got = client.get(url).json()
+    assert got["suggestion"] == body["suggestion"] and got["stale"] is False
+
+
+def test_demo_tasks_wait_for_the_build_to_finish(proto_env, monkeypatch):
+    _seed_spec(proto_env["s3"])
+    calls = _demo_agent(monkeypatch, [_TASKS_REPLY])
+    session = FakePrototypeSession()
+    session.status = "building"
+    app_module.proto_sessions[(PID, SLUG)] = session
+    url = f"/projects/{PID}/prototypes/{SLUG}/demo-tasks"
+    assert client.get(url).json()["building"] is True
+    assert client.post(url).status_code == 409
+    session.status = "ready"
+    assert client.post(url).status_code == 200
+    assert len(calls) == 1
+
+
+def test_demo_tasks_need_a_spec_and_hide_model_errors(proto_env, monkeypatch):
+    _demo_agent(monkeypatch, ["nope", "still nope"])
+    url = f"/projects/{PID}/prototypes/{SLUG}/demo-tasks"
+    assert client.post(url).status_code == 404
+    _seed_spec(proto_env["s3"])
+    resp = client.post(url)
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "demo task suggestion failed"
+
+
 def test_a_second_start_while_one_is_under_way_is_409(proto_env, monkeypatch):
     """Two overlapping starts of one prototype lost track of the first one's server unit
     (measured in operation), so the second is refused while the first runs."""

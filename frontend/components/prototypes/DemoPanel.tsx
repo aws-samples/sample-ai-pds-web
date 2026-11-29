@@ -6,11 +6,17 @@
 // every record into demo-notes.md next to the spec, which Discovery's Step 6 reads as the
 // "interviews or demos" feedback the validation rule offers (backend proto/demo_notes.py). It is
 // optional — nothing here blocks skipping validation.
+//
+// "What do I write under tasks?" was the most common question, so the panel suggests tasks drawn
+// from the project's documents (backend proto/demo_tasks.py). They are candidates to tick, not
+// pre-filled rows, and a task's outcome starts unpicked: a default of "done" would be saved
+// unchecked in a busy workshop and read by Step 6 as evidence.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
-  addDemoRecord, deleteDemoRecord, listDemoRecords,
-  type DemoOutcome, type DemoParticipant, type DemoRecord, type DemoTask,
+  addDemoRecord, deleteDemoRecord, getDemoTasks, listDemoRecords, suggestDemoTasks,
+  type DemoOutcome, type DemoParticipant, type DemoRecord, type DemoTask, type DemoTasksView,
+  type SuggestedTask,
 } from "@/lib/api/demoRecords";
 import { useT } from "@/lib/i18n/provider";
 
@@ -18,7 +24,12 @@ const OUTCOMES: DemoOutcome[] = ["done", "stuck", "skipped"];
 // The count is held as typed text so clearing the field does not snap it back to a number.
 type ParticipantDraft = { role: string; count: string };
 const EMPTY_PARTICIPANT: ParticipantDraft = { role: "", count: "1" };
-const EMPTY_TASK: DemoTask = { task: "", outcome: "done", note: "" };
+// `suggested` ties a row to the suggestion it came from, so its checkbox stays ticked after the
+// wording is edited; `outcome: ""` is "not picked yet".
+type TaskDraft = Omit<DemoTask, "outcome"> & { outcome: DemoOutcome | ""; suggested?: string };
+const EMPTY_TASK: TaskDraft = { task: "", outcome: "", note: "" };
+/** How often to look again while a build session blocks suggesting. */
+const BUILD_POLL_MS = 15_000;
 
 const input = "rounded-lg border border-slate-200 px-2 py-1 text-xs";
 const smallButton = "px-2 py-1 rounded-lg border border-slate-200 text-xs hover:bg-slate-50 disabled:opacity-50";
@@ -35,7 +46,7 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [participants, setParticipants] = useState<ParticipantDraft[]>([{ ...EMPTY_PARTICIPANT }]);
-  const [tasks, setTasks] = useState<DemoTask[]>([{ ...EMPTY_TASK }]);
+  const [tasks, setTasks] = useState<TaskDraft[]>([{ ...EMPTY_TASK }]);
   const [notes, setNotes] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -51,12 +62,80 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
 
   useEffect(() => { void reload(); }, [reload]);
 
+  // ---- suggested tasks ----
+  const [suggest, setSuggest] = useState<DemoTasksView | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState(false);
+
+  const generate = useCallback(async (refresh: boolean) => {
+    setSuggesting(true);
+    setSuggestError(false);
+    try {
+      setSuggest(await suggestDemoTasks(projectId, slug, refresh));
+    } catch {
+      // A 409 means a build started in between; the next look shows it as building.
+      setSuggestError(true);
+    } finally {
+      setSuggesting(false);
+    }
+  }, [projectId, slug]);
+
+  const lookUp = useCallback(async () => {
+    if (readOnly) return;
+    try {
+      const view = await getDemoTasks(projectId, slug);
+      setSuggest(view);
+      setSuggestError(false);
+      // Generated once on first open; after that only on request, so the list never changes
+      // under someone who is mid-demo. Viewers never get here: suggesting is a write.
+      if (!view.suggestion && !view.building) await generate(false);
+    } catch {
+      setSuggestError(true);
+    }
+  }, [projectId, slug, readOnly, generate]);
+
+  useEffect(() => { void lookUp(); }, [lookUp]);
+
+  const waitingForBuild = !!suggest?.building && !suggest.suggestion;
+  useEffect(() => {
+    if (!waitingForBuild) return;
+    const id = window.setInterval(() => { void lookUp(); }, BUILD_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [waitingForBuild, lookUp]);
+
+  const isPicked = (s: SuggestedTask) => tasks.some((x) => x.suggested === s.task);
+
+  function rowFor(s: SuggestedTask): TaskDraft {
+    return { task: s.task, outcome: "", note: "", validates: s.validates, suggested: s.task };
+  }
+
+  function addSuggested(list: SuggestedTask[]) {
+    const fresh = list.filter((s) => !isPicked(s)).map(rowFor);
+    if (fresh.length === 0) return;
+    // An untouched blank row would sit above the added ones and look like a task to fill in.
+    const kept = tasks.filter((x) => x.task.trim() || x.note.trim() || x.outcome);
+    setTasks([...kept, ...fresh]);
+  }
+
+  function toggleSuggested(s: SuggestedTask) {
+    if (!isPicked(s)) {
+      addSuggested([s]);
+      return;
+    }
+    const rest = tasks.filter((x) => x.suggested !== s.task);
+    setTasks(rest.length > 0 ? rest : [{ ...EMPTY_TASK }]);
+  }
+
   const filledParticipants: DemoParticipant[] = participants
     .map((p) => ({ role: p.role.trim(), count: Number.parseInt(p.count, 10) }))
     .filter((p) => p.role && Number.isInteger(p.count) && p.count >= 1 && p.count <= 100);
-  const filledTasks = tasks
+  const typedTasks = tasks
     .map((x) => ({ ...x, task: x.task.trim(), note: x.note.trim() }))
     .filter((x) => x.task);
+  const outcomeMissing = typedTasks.some((x) => !x.outcome);
+  const filledTasks: DemoTask[] = typedTasks.map(({ suggested: _s, validates, ...x }) => ({
+    ...x, outcome: x.outcome as DemoOutcome, ...(validates ? { validates } : {}),
+  }));
 
   async function handleSave() {
     setBusy(true);
@@ -165,20 +244,36 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
             </button>
           </fieldset>
 
+          <SuggestionBox view={suggest} busy={suggesting} failed={suggestError}
+                         isPicked={isPicked} onToggle={toggleSuggested}
+                         onAddAll={() => addSuggested(suggest?.suggestion?.tasks ?? [])}
+                         onRefresh={() => void generate(!suggest?.stale)}
+                         onRetry={() => void (suggest?.suggestion
+                           ? generate(!suggest.stale) : lookUp())} />
+
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-medium text-slate-700">{t("demo.tasks")}</legend>
             {tasks.map((x, i) => (
               <div key={i} className="flex flex-wrap gap-2">
-                <input className={`${input} flex-1 min-w-40`} value={x.task} maxLength={200}
-                       aria-label={t("demo.task")} placeholder={t("demo.taskPlaceholder")}
-                       onChange={(e) => setTasks(tasks.map((q, j) =>
-                         j === i ? { ...q, task: e.target.value } : q))} />
-                <select className={input} value={x.outcome} aria-label={t("demo.outcome")}
+                <div className="flex-1 min-w-40 space-y-0.5">
+                  <input className={`${input} w-full`} value={x.task} maxLength={200}
+                         aria-label={t("demo.task")} placeholder={t("demo.taskPlaceholder")}
+                         onChange={(e) => setTasks(tasks.map((q, j) =>
+                           j === i ? { ...q, task: e.target.value } : q))} />
+                  {x.validates && (
+                    <p className="text-[11px] text-violet-700">
+                      {t("demo.suggest.validates")}: {x.validates}
+                    </p>
+                  )}
+                </div>
+                <select className={`${input} self-start`} value={x.outcome}
+                        aria-label={t("demo.outcome")}
                         onChange={(e) => setTasks(tasks.map((q, j) =>
-                          j === i ? { ...q, outcome: e.target.value as DemoOutcome } : q))}>
+                          j === i ? { ...q, outcome: e.target.value as DemoOutcome | "" } : q))}>
+                  <option value="" disabled>{t("demo.outcomePick")}</option>
                   {OUTCOMES.map((o) => <option key={o} value={o}>{t(`demo.outcome.${o}`)}</option>)}
                 </select>
-                <input className={`${input} flex-1 min-w-40`} value={x.note} maxLength={500}
+                <input className={`${input} flex-1 min-w-40 self-start`} value={x.note} maxLength={500}
                        aria-label={t("demo.note")} placeholder={t("demo.notePlaceholder")}
                        onChange={(e) => setTasks(tasks.map((q, j) =>
                          j === i ? { ...q, note: e.target.value } : q))} />
@@ -197,12 +292,97 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
                       onChange={(e) => setNotes(e.target.value)} />
           </label>
 
+          {outcomeMissing && (
+            <p className="text-xs text-amber-700">{t("demo.outcomeMissing")}</p>
+          )}
           <button type="button" onClick={() => void handleSave()}
-                  disabled={busy || filledParticipants.length === 0}
+                  disabled={busy || filledParticipants.length === 0 || outcomeMissing}
                   className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-medium disabled:opacity-50">
             {busy ? t("demo.saving") : t("demo.save")}
           </button>
         </div>
+      )}
+    </section>
+  );
+}
+
+function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRefresh, onRetry }: {
+  view: DemoTasksView | null;
+  busy: boolean;
+  failed: boolean;
+  isPicked: (s: SuggestedTask) => boolean;
+  onToggle: (s: SuggestedTask) => void;
+  onAddAll: () => void;
+  onRefresh: () => void;
+  onRetry: () => void;
+}) {
+  const t = useT();
+  const suggestion = view?.suggestion ?? null;
+  return (
+    <section className="rounded-lg bg-slate-50 p-3 space-y-2" aria-label={t("demo.suggest.title")}>
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-medium text-slate-700">{t("demo.suggest.title")}</h3>
+        {suggestion && (
+          <div className="ml-auto flex gap-2">
+            <button type="button" className={smallButton} onClick={onAddAll}
+                    disabled={busy || suggestion.tasks.every(isPicked)}>
+              {t("demo.suggest.addAll")}
+            </button>
+            {!view?.stale && (
+              <button type="button" className={smallButton} onClick={onRefresh}
+                      disabled={busy || view?.building}>
+                {t("demo.suggest.refresh")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {suggestion?.hypothesis && (
+        <p className="text-xs text-slate-700">
+          <span className="font-medium">{t("demo.suggest.hypothesis")}:</span> {suggestion.hypothesis}
+        </p>
+      )}
+      {view?.stale && suggestion && (
+        <div className="rounded-lg bg-amber-50 p-2 flex flex-wrap items-center gap-2">
+          <p className="text-[11px] text-amber-800 flex-1 min-w-48">{t("demo.suggest.stale")}</p>
+          <button type="button" className={smallButton} onClick={onRefresh}
+                  disabled={busy || view.building}>
+            {t("demo.suggest.refresh")}
+          </button>
+        </div>
+      )}
+      {busy && <p className="text-xs text-slate-500">{t("demo.suggest.loading")}</p>}
+      {!busy && view?.building && !suggestion && (
+        <p className="text-xs text-slate-500">{t("demo.suggest.building")}</p>
+      )}
+      {!busy && failed && (
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-rose-600">{t("demo.suggest.failed")}</p>
+          <button type="button" className={smallButton} onClick={onRetry}>
+            {t("demo.suggest.retry")}
+          </button>
+        </div>
+      )}
+      {suggestion && (
+        <>
+          <p className="text-[11px] text-slate-500">{t("demo.suggest.hint")}</p>
+          <ul className="space-y-1">
+            {suggestion.tasks.map((s) => (
+              <li key={s.task}>
+                <label className="flex items-start gap-2 text-xs text-slate-700">
+                  <input type="checkbox" className="mt-0.5" checked={isPicked(s)}
+                         onChange={() => onToggle(s)} />
+                  <span>
+                    {s.task}
+                    {s.validates && (
+                      <span className="ml-1.5 text-[11px] text-violet-700">· {s.validates}</span>
+                    )}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

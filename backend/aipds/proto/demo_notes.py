@@ -55,6 +55,9 @@ class TaskResult(BaseModel):
     task: str = Field(min_length=1, max_length=200)
     outcome: Outcome
     note: str = Field(default="", max_length=500)
+    #: The pain point or hypothesis a suggested task checks (proto/demo_tasks.py). Kept on the
+    #: record itself so the notes still say what was tested after the suggestions change.
+    validates: str = Field(default="", max_length=120)
 
 
 class DemoRecordIn(BaseModel):
@@ -105,6 +108,7 @@ _LABELS = {
                   "해당하는 피드백입니다. 참여자는 역할과 인원만 적습니다."),
         "participants": "참여자", "total": "총 {n}명", "tasks": "과업",
         "task": "과업", "outcome": "결과", "note": "메모", "notes": "관찰·의견",
+        "validates": "검증 대상",
         "gen": "gen {gen}", "no_gen": "세대 미상",
         "done": "완료", "stuck": "막힘", "skipped": "시도 안 함",
     },
@@ -116,6 +120,7 @@ _LABELS = {
                   "Participants are recorded by role and count only."),
         "participants": "Participants", "total": "{n} in total", "tasks": "Tasks",
         "task": "Task", "outcome": "Outcome", "note": "Note", "notes": "Observations",
+        "validates": "Validates",
         "gen": "gen {gen}", "no_gen": "generation unknown",
         "done": "Done", "stuck": "Stuck", "skipped": "Not tried",
     },
@@ -136,7 +141,14 @@ def render(records: list[DemoRecord], language: str) -> str:
         who = ", ".join(f"{p.role} {p.count}" for p in r.participants)
         parts += [f"## {when} · {gen}", "",
                   f"- **{L['participants']}**: {who} ({L['total'].format(n=total)})"]
-        if r.tasks:
+        if r.tasks and any(t.validates.strip() for t in r.tasks):
+            # The column appears only when a task carries it, so records written by hand
+            # (or before the field existed) keep their three-column table.
+            parts += ["", f"| {L['task']} | {L['validates']} | {L['outcome']} | {L['note']} |",
+                      "|---|---|---|---|"]
+            parts += [f"| {_cell(t.task)} | {_cell(t.validates)} | {L[t.outcome]} | {_cell(t.note)} |"
+                      for t in r.tasks]
+        elif r.tasks:
             parts += ["", f"| {L['task']} | {L['outcome']} | {L['note']} |", "|---|---|---|"]
             parts += [f"| {_cell(t.task)} | {L[t.outcome]} | {_cell(t.note)} |" for t in r.tasks]
         if r.notes.strip():

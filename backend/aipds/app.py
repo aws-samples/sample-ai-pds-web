@@ -596,6 +596,12 @@ def questionnaire_agent_factory(project_id: str):
     return one_shot_agent_factory(project_id, max_tokens=8000, source="survey")
 
 
+def demo_tasks_agent_factory(project_id: str):
+    """One-shot caller that suggests demo tasks (proto/demo_tasks.py). Same shape and output
+    cap as question generation — thinking tokens count toward max_tokens there too."""
+    return one_shot_agent_factory(project_id, max_tokens=8000, source="demo")
+
+
 def handoff_writer_factory(project_id: str):
     """Single-shot caller that writes the handoff package (open decisions and options).
 

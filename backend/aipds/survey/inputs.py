@@ -255,6 +255,11 @@ async def _builder_decisions(s3, slug: str | None) -> str | None:
     return _clip(found, key) if found else None
 
 
+async def pain_points(s3) -> str | None:
+    """The Envision pain point analysis, distilled and clipped like the survey's copy. None if absent."""
+    return await _get(s3, PAIN_POINTS_KEY)
+
+
 async def gather_context(s3, slug: str | None = None) -> DiscoveryContext:
     """Gathers this project's Envision evidence, plus the prototype's builder decisions when
     `slug` is given. Missing pieces stay None."""
