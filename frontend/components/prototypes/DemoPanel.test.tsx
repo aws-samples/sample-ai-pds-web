@@ -28,12 +28,13 @@ beforeEach(() => {
 });
 
 describe("DemoPanel", () => {
-  it("saves a demo with roles and tasks, then offers to bring it into Discovery", async () => {
+  it("saves a demo with roles and tasks and tells the reflect box", async () => {
     vi.spyOn(api, "listDemoRecords")
       .mockResolvedValueOnce({ records: [], path: null })
       .mockResolvedValue({ records: [RECORD], path: PATH });
     const add = vi.spyOn(api, "addDemoRecord").mockResolvedValue({ record: RECORD, path: PATH });
-    render(<DemoPanel projectId={PID} slug={SLUG} />);
+    const onChanged = vi.fn();
+    render(<DemoPanel projectId={PID} slug={SLUG} onChanged={onChanged} />);
 
     const save = await screen.findByRole("button", { name: "시연 기록 저장" });
     // Nothing to save until a participant role is given.
@@ -53,8 +54,9 @@ describe("DemoPanel", () => {
     const list = await screen.findByRole("list", { name: "저장된 시연 기록" });
     expect(list).toHaveTextContent("gen 2");
     expect(list).toHaveTextContent("오늘 할 일 찾기: 막힘");
-    const reflect = screen.getByRole("link", { name: "Discovery에 반영하기" });
-    expect(decodeURIComponent(reflect.getAttribute("href")!)).toContain(PATH);
+    expect(onChanged).toHaveBeenCalled();
+    // The request to Discovery lives in ReflectPanel, which can name the survey too.
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("lets a record be deleted", async () => {
@@ -115,21 +117,26 @@ describe("DemoPanel", () => {
     expect(screen.getByRole("button", { name: "모두 추가" })).toBeDisabled();
   });
 
-  it("generates on first open when nothing was suggested yet", async () => {
+  it("generates only when asked, never on open", async () => {
     vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
     vi.spyOn(api, "getDemoTasks").mockResolvedValue({ suggestion: null, stale: false, building: false });
     const gen = vi.spyOn(api, "suggestDemoTasks").mockResolvedValue(FRESH);
     render(<DemoPanel projectId={PID} slug={SLUG} />);
-    expect(await screen.findByRole("checkbox", { name: /연락 결과 남기기/ })).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "과업 제안받기" });
+    expect(gen).not.toHaveBeenCalled();
+    await userEvent.click(button);
     expect(gen).toHaveBeenCalledWith(PID, SLUG, false);
+    expect(await screen.findByRole("checkbox", { name: /연락 결과 남기기/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "과업 제안받기" })).not.toBeInTheDocument();
   });
 
-  it("waits for a running build instead of suggesting", async () => {
+  it("cannot be asked for while a build is running", async () => {
     vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
     vi.spyOn(api, "getDemoTasks").mockResolvedValue({ suggestion: null, stale: false, building: true });
     const gen = vi.spyOn(api, "suggestDemoTasks");
     render(<DemoPanel projectId={PID} slug={SLUG} />);
-    expect(await screen.findByText(/빌드가 끝나면 과업을 제안합니다/)).toBeInTheDocument();
+    expect(await screen.findByText(/빌드가 끝나면 과업을 제안받을 수 있습니다/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "과업 제안받기" })).toBeDisabled();
     expect(gen).not.toHaveBeenCalled();
   });
 

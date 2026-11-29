@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   closeSurvey, createSurvey, getSurvey, surveyCsvUrl, synthesizeSurvey,
@@ -8,11 +7,13 @@ import {
 import { SurveyDashboard } from "./SurveyDashboard";
 import { useT } from "@/lib/i18n/provider";
 
-export function SurveyPanel({ projectId, slug, readOnly = false }: {
+export function SurveyPanel({ projectId, slug, readOnly = false, onChanged }: {
   projectId: string;
   slug: string;
   /** Viewer member — sees questions, link, rollup, and CSV, but no create, close, or synthesize. */
   readOnly?: boolean;
+  /** Called after a create, close or synthesis, so the reflect box re-reads the evidence. */
+  onChanged?: () => void;
 }) {
   const t = useT();
   const [view, setView] = useState<SurveyView | null>(null);
@@ -41,6 +42,7 @@ export function SurveyPanel({ projectId, slug, readOnly = false }: {
     try {
       await createSurvey(projectId, slug);
       await reload();
+      onChanged?.();
     } catch {
       setError(t("survey.generateFailed"));
     } finally {
@@ -53,6 +55,7 @@ export function SurveyPanel({ projectId, slug, readOnly = false }: {
     setError(null);
     try {
       setSynthesized(await synthesizeSurvey(projectId, slug));
+      onChanged?.();
     } catch {
       setError(t("survey.synthesizeFailed"));
     } finally {
@@ -65,6 +68,7 @@ export function SurveyPanel({ projectId, slug, readOnly = false }: {
     try {
       await closeSurvey(projectId, slug);
       await reload();
+      onChanged?.();
     } catch {
       setError(t("survey.closeFailed"));
     } finally {
@@ -162,7 +166,7 @@ export function SurveyPanel({ projectId, slug, readOnly = false }: {
                 </button>
               </div>
             )}
-            {synthesized && <SynthesisNotice projectId={projectId} result={synthesized} />}
+            {synthesized && <SynthesisNotice result={synthesized} />}
           </div>
           <SurveyDashboard questions={qn.questions} rollup={view!.rollup} />
         </>
@@ -171,34 +175,25 @@ export function SurveyPanel({ projectId, slug, readOnly = false }: {
   );
 }
 
-/** A notice that synthesis is done, and a button that takes that rollup to the Discovery conversation.
+/** A notice that synthesis is done and where the aggregate went.
  *
- *  Same approach as "수정 요청" (request changes) on the review screen: it does not send right away but only fills
- *  a draft into the workspace input via ?draft=. In Step 6 the agent reads, along with the rollup,
- *  whatever the user reported separately (discovery-config/CLAUDE.md), so this leaves room to add things
- *  like interview notes. The draft includes the rollup path because each prototype has its own
- *  rollup file — without the path, the agent asks back which prototype's survey it is, or
- *  reads the wrong one.
+ *  The request that takes it to Discovery lives in ReflectPanel, below both validation panels: it
+ *  names the demo notes as well when there are any, so the two never reach the agent as separate
+ *  requests that overwrite each other's synthesis.
  *
  *  The sentence is translated as one chunk with {n} and {path} slots. Keeping the prefix and suffix separate
  *  and slotting them in English word order turns the Korean into "건을 5 에 저장했습니다. …". */
-function SynthesisNotice({ projectId, result }: { projectId: string; result: SynthesisResult }) {
+function SynthesisNotice({ result }: { result: SynthesisResult }) {
   const t = useT();
   const [before, after] = t("survey.saved")
     .replace("{n}", String(result.response_count))
     .split("{path}");
-  const draft = t("survey.reflectDraft").replace("{path}", result.path);
-  const href = `/projects/${projectId}/workspace?draft=${encodeURIComponent(draft)}`;
   return (
     <div className="rounded-lg bg-violet-50 p-3 space-y-2">
       <p className="text-xs text-slate-600 break-all">
         {before}<code>{result.path}</code>{after}
       </p>
       <p className="text-xs text-slate-500">{t("survey.savedNext")}</p>
-      <Link href={href}
-            className="inline-block px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium">
-        {t("survey.reflect")}
-      </Link>
     </div>
   );
 }

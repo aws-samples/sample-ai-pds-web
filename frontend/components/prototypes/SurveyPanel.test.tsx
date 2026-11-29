@@ -113,20 +113,18 @@ describe("SurveyPanel — 결과 취합", () => {
       "응답 7건을 aiplc-docs/discovery/prototype/survey-aggregate.md에 저장했습니다.");
   });
 
-  it("취합 뒤 반영 요청 버튼은 집계 경로를 담은 초안으로 워크스페이스에 간다", async () => {
-    // It only fills a draft instead of sending right away — so the user can add opinions from outside the survey.
-    // The path must be in the draft so that, with several prototypes, the agent reads the right aggregate.
+  it("취합은 반영 상자에 알리고, 패널 자체는 반영 링크를 두지 않는다", async () => {
+    // The request lives in ReflectPanel so it can name the demo notes too; a second link here
+    // would send the aggregate alone and could overwrite the demo part of the synthesis.
     const path = `aiplc-docs/discovery/prototypes/${SLUG}/survey-aggregate.md`;
     vi.spyOn(api, "getSurvey").mockResolvedValue(OPEN_VIEW);
     vi.spyOn(api, "synthesizeSurvey").mockResolvedValue({ path, response_count: 7 });
-    render(<SurveyPanel projectId={PID} slug={SLUG} />);
-    expect(screen.queryByRole("link", { name: /반영 요청/ })).not.toBeInTheDocument();
+    const onChanged = vi.fn();
+    render(<SurveyPanel projectId={PID} slug={SLUG} onChanged={onChanged} />);
     await userEvent.click(await screen.findByRole("button", { name: /결과 취합/ }));
-
-    const link = await screen.findByRole("link", { name: /반영 요청/ });
-    const url = new URL(link.getAttribute("href")!, "http://x");
-    expect(url.pathname).toBe(`/projects/${PID}/workspace`);
-    expect(url.searchParams.get("draft")).toBe(`설문 결과를 반영해 주세요: ${path}`);
+    expect(await screen.findByText(path)).toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalled();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("offers 취합 while the survey is still open (interim aggregate)", async () => {

@@ -8,10 +8,10 @@
 // optional — nothing here blocks skipping validation.
 //
 // "What do I write under tasks?" was the most common question, so the panel suggests tasks drawn
-// from the project's documents (backend proto/demo_tasks.py). They are candidates to tick, not
-// pre-filled rows, and a task's outcome starts unpicked: a default of "done" would be saved
-// unchecked in a busy workshop and read by Step 6 as evidence.
-import Link from "next/link";
+// from the project's documents (backend proto/demo_tasks.py) when asked to — opening the panel
+// costs no model call. They are candidates to tick, not pre-filled rows, and a task's outcome
+// starts unpicked: a default of "done" would be saved unchecked in a busy workshop and read by
+// Step 6 as evidence.
 import { useCallback, useEffect, useState } from "react";
 import {
   addDemoRecord, deleteDemoRecord, getDemoTasks, listDemoRecords, suggestDemoTasks,
@@ -34,27 +34,26 @@ const BUILD_POLL_MS = 15_000;
 const input = "rounded-lg border border-slate-200 px-2 py-1 text-xs";
 const smallButton = "px-2 py-1 rounded-lg border border-slate-200 text-xs hover:bg-slate-50 disabled:opacity-50";
 
-export function DemoPanel({ projectId, slug, readOnly = false }: {
+export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
   projectId: string;
   slug: string;
+  /** Called after a record is saved or deleted, so the reflect box re-reads the evidence. */
+  onChanged?: () => void;
   /** Viewer member — sees the records, cannot add or delete. */
   readOnly?: boolean;
 }) {
   const t = useT();
   const [records, setRecords] = useState<DemoRecord[]>([]);
-  const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [participants, setParticipants] = useState<ParticipantDraft[]>([{ ...EMPTY_PARTICIPANT }]);
   const [tasks, setTasks] = useState<TaskDraft[]>([{ ...EMPTY_TASK }]);
   const [notes, setNotes] = useState("");
-  const [saved, setSaved] = useState(false);
 
   const reload = useCallback(async () => {
     try {
       const body = await listDemoRecords(projectId, slug);
       setRecords(body.records);
-      setPath(body.path);
     } catch {
       setError(t("demo.loadFailed"));
     }
@@ -86,13 +85,12 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
       const view = await getDemoTasks(projectId, slug);
       setSuggest(view);
       setSuggestError(false);
-      // Generated once on first open; after that only on request, so the list never changes
-      // under someone who is mid-demo. Viewers never get here: suggesting is a write.
-      if (!view.suggestion && !view.building) await generate(false);
+      // Only reads: generating is the user's call (a model call, and a list that must not
+      // change under someone mid-demo). Viewers never get here — they cannot ask for one.
     } catch {
       setSuggestError(true);
     }
-  }, [projectId, slug, readOnly, generate]);
+  }, [projectId, slug, readOnly]);
 
   useEffect(() => { void lookUp(); }, [lookUp]);
 
@@ -141,14 +139,13 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
     setBusy(true);
     setError(null);
     try {
-      const body = await addDemoRecord(projectId, slug,
+      await addDemoRecord(projectId, slug,
         { participants: filledParticipants, tasks: filledTasks, notes: notes.trim() });
-      setPath(body.path);
       setParticipants([{ ...EMPTY_PARTICIPANT }]);
       setTasks([{ ...EMPTY_TASK }]);
       setNotes("");
-      setSaved(true);
       await reload();
+      onChanged?.();
     } catch {
       setError(t("demo.saveFailed"));
     } finally {
@@ -162,14 +159,13 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
     try {
       await deleteDemoRecord(projectId, slug, id);
       await reload();
+      onChanged?.();
     } catch {
       setError(t("demo.deleteFailed"));
     } finally {
       setBusy(false);
     }
   }
-
-  const draft = path ? t("demo.reflectDraft").replace("{path}", path) : "";
 
   return (
     <section className="space-y-3" aria-label={t("demo.title")}>
@@ -209,18 +205,6 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
         </ul>
       )}
 
-      {path && !readOnly && (saved || records.length > 0) && (
-        <div className="rounded-lg bg-violet-50 p-3 space-y-2">
-          <p className="text-xs text-slate-600 break-all">
-            {t("demo.savedAt")} <code>{path}</code>
-          </p>
-          <Link href={`/projects/${projectId}/workspace?draft=${encodeURIComponent(draft)}`}
-                className="inline-block px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium">
-            {t("demo.reflect")}
-          </Link>
-        </div>
-      )}
-
       {!readOnly && (
         <div className="rounded-lg border border-slate-200 p-3 space-y-3">
           <fieldset className="space-y-1.5">
@@ -248,8 +232,9 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
                          isPicked={isPicked} onToggle={toggleSuggested}
                          onAddAll={() => addSuggested(suggest?.suggestion?.tasks ?? [])}
                          onRefresh={() => void generate(!suggest?.stale)}
-                         onRetry={() => void (suggest?.suggestion
-                           ? generate(!suggest.stale) : lookUp())} />
+                         onGenerate={() => void generate(false)}
+                         onRetry={() => void (suggest
+                           ? generate(!!suggest.suggestion && !suggest.stale) : lookUp())} />
 
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-medium text-slate-700">{t("demo.tasks")}</legend>
@@ -306,7 +291,9 @@ export function DemoPanel({ projectId, slug, readOnly = false }: {
   );
 }
 
-function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRefresh, onRetry }: {
+function SuggestionBox({
+  view, busy, failed, isPicked, onToggle, onAddAll, onRefresh, onGenerate, onRetry,
+}: {
   view: DemoTasksView | null;
   busy: boolean;
   failed: boolean;
@@ -314,6 +301,7 @@ function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRef
   onToggle: (s: SuggestedTask) => void;
   onAddAll: () => void;
   onRefresh: () => void;
+  onGenerate: () => void;
   onRetry: () => void;
 }) {
   const t = useT();
@@ -348,6 +336,15 @@ function SuggestionBox({ view, busy, failed, isPicked, onToggle, onAddAll, onRef
           <button type="button" className={smallButton} onClick={onRefresh}
                   disabled={busy || view.building}>
             {t("demo.suggest.refresh")}
+          </button>
+        </div>
+      )}
+      {view && !suggestion && !busy && !failed && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] text-slate-500">{t("demo.suggest.intro")}</p>
+          <button type="button" onClick={onGenerate} disabled={view.building}
+                  className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-medium disabled:opacity-50">
+            {t("demo.suggest.generate")}
           </button>
         </div>
       )}

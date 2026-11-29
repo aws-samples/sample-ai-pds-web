@@ -46,7 +46,7 @@ from aipds.proto.source import newest_source_mtime, source_entries
 from aipds.routes.proto_public import access_url_path
 from aipds.survey.store import survey_summary
 from aipds.handoff.readiness import ReconcileStatus, reconcile_status
-from aipds.proto import demo_notes, demo_tasks
+from aipds.proto import demo_notes, demo_tasks, validation_evidence
 from aipds.proto import attachments as proto_attachments
 from aipds.proto import prompts as proto_prompts
 from aipds.pathsafe import write_beneath
@@ -881,6 +881,16 @@ async def delete_demo_record(pid: str, slug: str, record_id: str):
     if not removed:
         raise HTTPException(status_code=404, detail="no such record")
     return Response(status_code=204)
+
+
+# ---- validation evidence (proto/validation_evidence.py) ----
+
+@router.get("/projects/{pid}/prototypes/{slug}/validation-evidence")
+async def get_validation_evidence(pid: str, slug: str):
+    import aipds.app as app_module
+    _require_registered(pid)
+    evidence = await validation_evidence.gather(app_module.s3_store_factory(pid), slug)
+    return evidence.model_dump()
 
 
 # ---- demo task suggestions (proto/demo_tasks.py) ----

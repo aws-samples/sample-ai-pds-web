@@ -2513,6 +2513,20 @@ def test_deleting_an_unknown_demo_record_is_404(proto_env):
         f"/projects/{PID}/prototypes/{SLUG}/demo-records/nope").status_code == 404
 
 
+def test_validation_evidence_names_both_feedback_files(proto_env):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    directory = f"aiplc-docs/discovery/prototypes/{SLUG}"
+    s3.blobs[f"{directory}/survey-aggregate.md"] = "# agg\n\n- **응답 수**: 5\n"
+    assert client.post(f"/projects/{PID}/prototypes/{SLUG}/demo-records",
+                       json=_DEMO).status_code == 201
+    body = client.get(f"/projects/{PID}/prototypes/{SLUG}/validation-evidence").json()
+    assert body["survey"]["path"] == f"{directory}/survey-aggregate.md"
+    assert body["survey"]["responses"] == 5
+    assert body["demo"]["path"] == f"{directory}/demo-notes.md"
+    assert body["demo"]["sessions"] == 1
+
+
 def _demo_agent(monkeypatch, replies):
     calls = []
 

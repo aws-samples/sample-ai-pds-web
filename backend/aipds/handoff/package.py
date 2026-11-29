@@ -140,7 +140,7 @@ def _is_backup(path: str) -> bool:
 #: decision, the material rule 7 marks from.
 _PRIORITY = (
     "discovery-document.md", LEDGER, "spec-as-built.md", "prototype-spec.md", "PROTOTYPE-",
-    "validation-results.md", "survey-aggregate.md", "change-history.md", "iteration-log.md",
+    "validation-results.md", "survey-aggregate.md", "demo-notes.md", "change-history.md", "iteration-log.md",
     "use-cases.md", "pain-point-analysis.md", "pain-points-from-", "business-context.md",
     "identified-solutions.md", "ranking.md", "validation-plan.md",
     "product-strategy/", "go-to-market/",
@@ -374,7 +374,7 @@ def _facts(readiness: Readiness, record: supplement_mod.Supplement, lab: dict) -
 
 
 #: Validation statuses that count as validation results (readiness.ValidationStatus). A plan alone is not validation.
-_VALIDATED = ("validated", "survey")
+_VALIDATED = ("validated", "feedback")
 
 
 def build_prompt(*, language: str, readiness: Readiness, record: supplement_mod.Supplement,

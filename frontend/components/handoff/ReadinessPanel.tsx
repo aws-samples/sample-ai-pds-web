@@ -88,7 +88,7 @@ export function ReadinessPanel({
   const reconcileDraft = t("handoff.reconcile.draft")
     .replace("{list}", unreconciled.map((p) => p.history ?? p.id).join(", "));
 
-  const validationTone: Tone = r.prototypes.some((p) => p.validation === "validated" || p.validation === "survey")
+  const validationTone: Tone = r.prototypes.some((p) => p.validation === "validated" || p.validation === "feedback")
     ? "ok" : "info";
 
   return (

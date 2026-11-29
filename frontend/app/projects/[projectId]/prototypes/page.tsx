@@ -3,12 +3,13 @@
 // BuildPanel (Task 9) for the build chat + hosting controls per card.
 "use client";
 import Link from "next/link";
-import { use, useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { PrototypeCard } from "@/components/prototypes/PrototypeCard";
 import { BuildPanel } from "@/components/prototypes/BuildPanel";
 import { SurveyPanel } from "@/components/prototypes/SurveyPanel";
 import { DemoPanel } from "@/components/prototypes/DemoPanel";
+import { ReflectPanel } from "@/components/prototypes/ReflectPanel";
 import {
   listPrototypes,
   prototypeArchiveUrl,
@@ -46,6 +47,9 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
   // condition meant the survey panel only ever rendered underneath it — i.e.
   // it was unreachable.
   const [surveySlug, setSurveySlug] = useState<string | null>(null);
+  // Bumped when the survey or demo panel changes a feedback file; the reflect box re-reads on it.
+  const [evidenceVersion, setEvidenceVersion] = useState(0);
+  const bumpEvidence = useCallback(() => setEvidenceVersion((v) => v + 1), []);
   const [logsSlug, setLogsSlug] = useState<string | null>(null);
   const [logsText, setLogsText] = useState<string | null>(null);
   const [logsError, setLogsError] = useState<string | null>(null);
@@ -354,12 +358,21 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
 
         {surveySlug && (
           <div className="mt-8 border-t border-slate-200 pt-6">
-            <SurveyPanel projectId={projectId} slug={surveySlug} readOnly={readOnly} />
+            <SurveyPanel projectId={projectId} slug={surveySlug} readOnly={readOnly}
+                         onChanged={bumpEvidence} />
             {/* The in-person route for the same Step 5, shown with the survey because both are
                 validation feedback for this prototype. */}
             <div className="mt-8 border-t border-slate-100 pt-6">
-              <DemoPanel projectId={projectId} slug={surveySlug} readOnly={readOnly} />
+              <DemoPanel projectId={projectId} slug={surveySlug} readOnly={readOnly}
+                         onChanged={bumpEvidence} />
             </div>
+            {/* One request for both routes, so neither reaches Discovery alone and overwrites
+                what the other brought in. Viewers cannot send to the workspace. */}
+            {!readOnly && (
+              <div className="mt-8">
+                <ReflectPanel projectId={projectId} slug={surveySlug} version={evidenceVersion} />
+              </div>
+            )}
           </div>
         )}
       </main>
