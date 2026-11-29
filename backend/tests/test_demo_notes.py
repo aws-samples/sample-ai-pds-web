@@ -70,3 +70,21 @@ def test_participants_are_required_and_bounded():
     with pytest.raises(ValueError):
         DemoRecordIn.model_validate({"participants": [{"role": "x", "count": 1}],
                                      "tasks": [{"task": "t", "outcome": "maybe"}]})
+
+
+async def test_a_suggested_task_keeps_what_it_validates_in_the_notes():
+    s3 = FakeS3Store()
+    body = _body(tasks=[{"task": "오늘 연락할 곳 찾기", "outcome": "stuck", "note": "",
+                         "validates": "PP#2 수작업 조회"},
+                        {"task": "직접 쓴 과업", "outcome": "done", "note": ""}])
+    await demo_notes.add(s3, SLUG, body, language="ko")
+    md = s3.blobs[NOTES]
+    assert "| 과업 | 검증 대상 | 결과 | 메모 |" in md
+    assert "| 오늘 연락할 곳 찾기 | PP#2 수작업 조회 | 막힘 |  |" in md
+    assert "| 직접 쓴 과업 |  | 완료 |  |" in md
+
+
+async def test_records_without_validates_keep_the_three_column_table():
+    s3 = FakeS3Store()
+    await demo_notes.add(s3, SLUG, _body(), language="ko")
+    assert "| 과업 | 결과 | 메모 |" in s3.blobs[NOTES]

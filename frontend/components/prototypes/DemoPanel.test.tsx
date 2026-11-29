@@ -14,7 +14,18 @@ const RECORD: api.DemoRecord = {
   notes: "",
 };
 
-beforeEach(() => vi.restoreAllMocks());
+const SUGGESTION: api.DemoTaskSuggestion = {
+  key: "k1", at: "2026-01-05T04:00:00Z", gen: 2,
+  hypothesis: "연락 대상 찾는 시간이 절반으로 준다",
+  tasks: [{ task: "오늘 연락할 고객 찾기", validates: "PP#1" },
+          { task: "연락 결과 남기기", validates: "PP#2" }],
+};
+const FRESH: api.DemoTasksView = { suggestion: SUGGESTION, stale: false, building: false };
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(api, "getDemoTasks").mockResolvedValue(FRESH);
+});
 
 describe("DemoPanel", () => {
   it("saves a demo with roles and tasks, then offers to bring it into Discovery", async () => {
@@ -64,5 +75,85 @@ describe("DemoPanel", () => {
     expect(await screen.findByRole("list", { name: "저장된 시연 기록" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "시연 기록 저장" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "이 시연 기록 삭제" })).not.toBeInTheDocument();
+  });
+
+  it("adds a ticked suggestion as a row that keeps what it validates", async () => {
+    vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
+    const add = vi.spyOn(api, "addDemoRecord").mockResolvedValue({ record: RECORD, path: PATH });
+    render(<DemoPanel projectId={PID} slug={SLUG} />);
+
+    expect(await screen.findByText(/연락 대상 찾는 시간이 절반으로 준다/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /오늘 연락할 고객 찾기/ }));
+    // The blank starter row gives way to the added one.
+    const rows = screen.getAllByRole("textbox", { name: "과업" });
+    expect(rows.map((r) => (r as HTMLInputElement).value)).toEqual(["오늘 연락할 고객 찾기"]);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "역할" }), "상담원");
+    const save = screen.getByRole("button", { name: "시연 기록 저장" });
+    // The outcome starts unpicked: a default would be saved unchecked and read as evidence.
+    expect(save).toBeDisabled();
+    expect(screen.getByText("결과를 고르지 않은 과업이 있습니다.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "결과" }), "stuck");
+    await userEvent.click(save);
+    expect(add).toHaveBeenCalledWith(PID, SLUG, {
+      participants: [{ role: "상담원", count: 1 }],
+      tasks: [{ task: "오늘 연락할 고객 찾기", outcome: "stuck", note: "", validates: "PP#1" }],
+      notes: "",
+    });
+  });
+
+  it("unticking removes the row, and add-all adds the rest once", async () => {
+    vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
+    render(<DemoPanel projectId={PID} slug={SLUG} />);
+    const first = await screen.findByRole("checkbox", { name: /오늘 연락할 고객 찾기/ });
+    await userEvent.click(first);
+    await userEvent.click(first);
+    expect(screen.getAllByRole("textbox", { name: "과업" }).map((r) => (r as HTMLInputElement).value))
+      .toEqual([""]);
+    await userEvent.click(screen.getByRole("button", { name: "모두 추가" }));
+    expect(screen.getAllByRole("textbox", { name: "과업" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "모두 추가" })).toBeDisabled();
+  });
+
+  it("generates on first open when nothing was suggested yet", async () => {
+    vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
+    vi.spyOn(api, "getDemoTasks").mockResolvedValue({ suggestion: null, stale: false, building: false });
+    const gen = vi.spyOn(api, "suggestDemoTasks").mockResolvedValue(FRESH);
+    render(<DemoPanel projectId={PID} slug={SLUG} />);
+    expect(await screen.findByRole("checkbox", { name: /연락 결과 남기기/ })).toBeInTheDocument();
+    expect(gen).toHaveBeenCalledWith(PID, SLUG, false);
+  });
+
+  it("waits for a running build instead of suggesting", async () => {
+    vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
+    vi.spyOn(api, "getDemoTasks").mockResolvedValue({ suggestion: null, stale: false, building: true });
+    const gen = vi.spyOn(api, "suggestDemoTasks");
+    render(<DemoPanel projectId={PID} slug={SLUG} />);
+    expect(await screen.findByText(/빌드가 끝나면 과업을 제안합니다/)).toBeInTheDocument();
+    expect(gen).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stale list and only offers a new one", async () => {
+    vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
+    vi.spyOn(api, "getDemoTasks").mockResolvedValue({ ...FRESH, stale: true });
+    const gen = vi.spyOn(api, "suggestDemoTasks").mockResolvedValue({
+      suggestion: { ...SUGGESTION, key: "k2", tasks: [{ task: "새 과업", validates: "" }] },
+      stale: false, building: false,
+    });
+    render(<DemoPanel projectId={PID} slug={SLUG} />);
+    expect(await screen.findByText(/빌드나 명세가 바뀌었습니다/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /오늘 연락할 고객 찾기/ })).toBeInTheDocument();
+    expect(gen).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "다시 제안" }));
+    expect(gen).toHaveBeenCalledWith(PID, SLUG, false);
+    expect(await screen.findByRole("checkbox", { name: /새 과업/ })).toBeInTheDocument();
+  });
+
+  it("does not look up or generate suggestions for viewers", async () => {
+    vi.spyOn(api, "listDemoRecords").mockResolvedValue({ records: [], path: null });
+    const look = vi.spyOn(api, "getDemoTasks");
+    render(<DemoPanel projectId={PID} slug={SLUG} readOnly />);
+    await waitFor(() => expect(api.listDemoRecords).toHaveBeenCalled());
+    expect(look).not.toHaveBeenCalled();
   });
 });

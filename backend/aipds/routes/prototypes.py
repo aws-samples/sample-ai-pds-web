@@ -46,7 +46,7 @@ from aipds.proto.source import newest_source_mtime, source_entries
 from aipds.routes.proto_public import access_url_path
 from aipds.survey.store import survey_summary
 from aipds.handoff.readiness import ReconcileStatus, reconcile_status
-from aipds.proto import demo_notes
+from aipds.proto import demo_notes, demo_tasks
 from aipds.proto import attachments as proto_attachments
 from aipds.proto import prompts as proto_prompts
 from aipds.pathsafe import write_beneath
@@ -881,6 +881,55 @@ async def delete_demo_record(pid: str, slug: str, record_id: str):
     if not removed:
         raise HTTPException(status_code=404, detail="no such record")
     return Response(status_code=204)
+
+
+# ---- demo task suggestions (proto/demo_tasks.py) ----
+
+class DemoTasksBody(BaseModel):
+    #: Generate again even when a suggestion for the current documents exists.
+    refresh: bool = False
+
+
+def _building(pid: str, slug: str) -> bool:
+    """A build session is mid-work: the spec and history it is about to change would make
+    any suggestion stale on arrival."""
+    import aipds.app as app_module
+    session = app_module.proto_sessions.get((pid, slug))
+    return session is not None and session.status in _WORKING_STATUSES
+
+
+def _demo_tasks_view(suggestion, stale: bool, building: bool) -> dict:
+    return {"suggestion": suggestion.model_dump() if suggestion else None,
+            "stale": stale, "building": building}
+
+
+@router.get("/projects/{pid}/prototypes/{slug}/demo-tasks")
+async def get_demo_tasks(pid: str, slug: str):
+    import aipds.app as app_module
+    _require_registered(pid)
+    suggestion, stale = await demo_tasks.view(app_module.s3_store_factory(pid), slug)
+    return _demo_tasks_view(suggestion, stale, _building(pid, slug))
+
+
+@router.post("/projects/{pid}/prototypes/{slug}/demo-tasks")
+async def suggest_demo_tasks(pid: str, slug: str, body: DemoTasksBody | None = None):
+    import aipds.app as app_module
+    _require_registered(pid)
+    if _building(pid, slug):
+        raise HTTPException(status_code=409, detail=ec.BUILD_SESSION_ACTIVE)
+    s3 = app_module.s3_store_factory(pid)
+    try:
+        suggestion = await demo_tasks.suggest(
+            s3, slug, app_module.demo_tasks_agent_factory(pid), project_id=pid,
+            language=app_module.project_language(pid),
+            refresh=body.refresh if body else False)
+    except Exception:
+        # Model/AWS detail can carry credentials -- log it, return a sanitized reason.
+        _log.exception("demo task suggestion failed: %s/%s", pid, slug)
+        raise HTTPException(status_code=502, detail="demo task suggestion failed")
+    if suggestion is None:
+        raise HTTPException(status_code=404, detail="prototype spec not found")
+    return _demo_tasks_view(suggestion, False, False)
 
 
 # ---- handoff archive ----

@@ -13,6 +13,7 @@ const SOURCE_KEY: Record<UsageSource, keyof Dict> = {
   discovery: "usage.sourceDiscovery",
   prototype: "usage.sourcePrototype",
   survey: "usage.sourceSurvey",
+  demo: "usage.sourceDemo",
   handoff: "usage.sourceHandoff",
 };
 
