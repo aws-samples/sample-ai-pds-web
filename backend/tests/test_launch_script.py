@@ -175,7 +175,8 @@ def test_the_agent_home_is_handed_back_to_the_group_when_the_unit_stops(launch, 
     argv, _ = _run(launch, kind, slug=slug, args=args)
     props = _props(argv)
     stops = [p for p in props if p.startswith("ExecStopPost")]
-    assert stops == [f"ExecStopPost=/usr/bin/chmod -R g+rwX {home}"]
+    assert stops[0] == f"ExecStopPost=/usr/bin/chmod -R g+rwX {home}"
+    assert len(stops) == (2 if kind == "proto" else 1)
     caps = next(p for p in props if p.startswith("CapabilityBoundingSet=")).split("=", 1)[1].split()
     assert {"CAP_FOWNER", "CAP_DAC_READ_SEARCH"} <= set(caps)
     # ExecStopPost sets up the same namespace when the unit stops. A project delete removes the
@@ -184,6 +185,47 @@ def test_the_agent_home_is_handed_back_to_the_group_when_the_unit_stops(launch, 
     # a missing source instead.
     binds = [p for p in props if p.startswith("BindPaths=")]
     assert binds and all(p.startswith("BindPaths=-/") for p in binds)
+
+
+def test_a_skill_preview_home_in_the_work_tree_is_handed_back_too(launch):
+    """A skill-form preview runs the CLI with its home at `prototype/.runtime-home`, in the work tree,
+    where the CLI makes `sessions/` and `plugins/` 0700 — reset and delete then failed with "purge left
+    residue" (measured 2026-12-01). Only that directory, only for the preview kind, and a no-op when
+    it is absent (an app preview), so the stop never fails on it. No prefix, as above."""
+    work, _ = _tree(launch, "proto", slug="todo")
+    stops = [p for p in _props(_run(launch, "proto", slug="todo", args=["run", "start"])[0])
+             if p.startswith("ExecStopPost")]
+    assert stops[1] == (f"ExecStopPost=/usr/bin/find {work} -maxdepth 1 -name .runtime-home -type d"
+                        " -exec /usr/bin/chmod -R g+rwX {} +")
+    _tree(launch, "host-build", slug="todo")
+    host = _props(_run(launch, "host-build", slug="todo", args=["install"])[0])
+    assert not any(".runtime-home" in p for p in host)
+
+
+def test_the_stop_command_hands_back_a_runtime_home_and_ignores_its_absence(tmp_path):
+    """The ExecStopPost line, run as written (as its own user here, so no capabilities are needed): it
+    reopens a 0700 tree to the group, succeeds with no `.runtime-home`, and leaves a symlink's target alone."""
+    mod = _load()
+    work = tmp_path / "prototype"
+    locked = work / ".runtime-home" / "plugins" / "store"
+    locked.mkdir(parents=True)
+    (locked / "x.json").write_text("{}")
+    for d in (locked, locked.parent):
+        d.chmod(0o700)
+    line = (f"{mod.FIND} {work} -maxdepth 1 -name .runtime-home -type d"
+            f" -exec {mod.CHMOD} -R g+rwX {{}} +")
+    assert subprocess.run(line.split(), check=False).returncode == 0
+    assert locked.stat().st_mode & 0o070 == 0o070 and locked.parent.stat().st_mode & 0o070 == 0o070
+
+    shutil.rmtree(work / ".runtime-home")
+    assert subprocess.run(line.split(), check=False).returncode == 0
+
+    outside = tmp_path / "outside"
+    outside.mkdir(mode=0o700)
+    outside.chmod(0o700)
+    (work / ".runtime-home").symlink_to(outside)
+    assert subprocess.run(line.split(), check=False).returncode == 0
+    assert outside.stat().st_mode & 0o077 == 0
 
 
 def test_proto_serves_only_the_prototype_subtree_with_allowed_npm_args(launch):

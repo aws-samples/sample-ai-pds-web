@@ -50,6 +50,7 @@ SYSTEMCTL = "/usr/bin/systemctl"
 UNSHARE = "/usr/bin/unshare"
 SETPRIV = "/usr/bin/setpriv"
 CHMOD = "/usr/bin/chmod"
+FIND = "/usr/bin/find"
 GROUP = "aipds-work"
 UNIT_PREFIX = "aipds-run-"
 
@@ -278,6 +279,17 @@ def build_run(kind: str, project_id: str, slug: str | None, args: list[str],
     # through BindPaths, and the bounding set above grants the two capabilities to traverse other users' 0700
     # directories (CAP_DAC_READ_SEARCH) and change other users' file modes (CAP_FOWNER).
     props.append(f"ExecStopPost={CHMOD} -R g+rwX {home}")
+    if kind == "proto":
+        # A skill-form preview (proto-config/templates/skill-runtime) runs the bundled CLI with its HOME and
+        # CLAUDE_CONFIG_DIR at `.runtime-home` **inside the work tree**, not in the agent home above, and the CLI
+        # creates `sessions/` and `plugins/` there as 0700. The chmod above never reached them, so reset and project
+        # delete failed with "purge left residue" on every skill prototype that had been previewed (measured
+        # 2026-12-01). Only that directory: an app preview's tree is node_modules, which npm creates group-writable,
+        # and a recursive chmod over it would hold the stop for seconds. `find` rather than a plain chmod because the
+        # directory exists only for skill forms, and a failing ExecStopPost would leave the unit failed. `-type d`
+        # under find's default -P skips a symlink planted at that name, and chmod -R does not follow symlinks below it.
+        props.append(f"ExecStopPost={FIND} {work} -maxdepth 1 -name .runtime-home -type d"
+                     f" -exec {CHMOD} -R g+rwX {{}} +")
 
     trampoline = [
         UNSHARE, "--pid", "--fork", "--mount-proc", "--kill-child", "--",
