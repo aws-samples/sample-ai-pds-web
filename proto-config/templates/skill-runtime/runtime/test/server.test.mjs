@@ -8,6 +8,11 @@ import { createApp } from "../server.mjs";
 import { makePrototype } from "./helpers.mjs";
 
 const BASE = "/proto/p/s";
+const A = "a".repeat(32);
+const B = "b".repeat(32);
+const chat = (url, message, sid = A) => fetch(`${url}/api/chat`, { method: "POST",
+  headers: { "content-type": "application/json", "x-skill-session": sid },
+  body: JSON.stringify({ message }) });
 
 function fakeTurn({ gate } = {}) {
   return async ({ protoDir, prompt }) => ({
@@ -43,25 +48,21 @@ test("a turn streams steps and text, keeps the conversation and counts record wr
   const protoDir = makePrototype();
   const { url, close } = await serve(protoDir, fakeTurn());
   try {
-    const res = await fetch(`${url}/api/chat`, { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "SM-1001?" }) });
+    const res = await chat(url, "SM-1001?");
     assert.equal(res.status, 200);
-    const cookie = res.headers.get("set-cookie");
-    assert.match(cookie, /^skill_sid=[a-f0-9]{32}; Path=\/proto\/p\/s; HttpOnly; SameSite=Lax$/);
+    assert.equal(res.headers.get("set-cookie"), null);
     const evs = events(await res.text());
     const step = evs.find((e) => e.type === "step" && e.kind === "skill");
     assert.deepEqual(step.references, ["references/criteria.md"]);
     assert.ok(evs.some((e) => e.type === "result" && e.output.includes("saved")));
-    const done = evs.at(-1);
-    assert.deepEqual(done.summary, { skills: ["return-check"], toolCalls: 1, recordWrites: 1,
+    assert.deepEqual(evs.at(-1).summary, { skills: ["return-check"], toolCalls: 1, recordWrites: 1,
       denied: [], ok: true });
-    const sid = cookie.split(";")[0];
-    const history = await (await fetch(`${url}/api/history`, { headers: { cookie: sid } })).json();
+    const history = await (await fetch(`${url}/api/history`, { headers: { "x-skill-session": A } })).json();
     assert.equal(history.turns.length, 1);
     assert.equal(history.turns[0].answer, "답: SM-1001?");
     assert.deepEqual(history.turns[0].usage, { input_tokens: 3, output_tokens: 5 });
     const sessions = JSON.parse(readFileSync(join(protoDir, ".runtime-home", "sessions.json"), "utf8"));
-    assert.equal(sessions[sid.split("=")[1]], "sdk-1");
+    assert.equal(sessions[A], "sdk-1");
     const records = await (await fetch(`${url}/api/records`)).json();
     assert.equal(records.records[0].orderId, "SM-1001");
   } finally {
@@ -69,18 +70,33 @@ test("a turn streams steps and text, keeps the conversation and counts record wr
   }
 });
 
-test("the next turn resumes the same SDK session", async () => {
+test("each tab's session is its own conversation, and a new id starts fresh", async () => {
   const protoDir = makePrototype();
   const seen = [];
   const turn = fakeTurn();
   const { url, close } = await serve(protoDir, async (args) => { seen.push(args.resume); return turn(args); });
   try {
-    const first = await fetch(`${url}/api/chat`, { method: "POST", body: JSON.stringify({ message: "a" }) });
-    const sid = first.headers.get("set-cookie").split(";")[0];
-    await first.text();
-    await (await fetch(`${url}/api/chat`, { method: "POST", headers: { cookie: sid },
-      body: JSON.stringify({ message: "b" }) })).text();
-    assert.deepEqual(seen, [null, "sdk-1"]);
+    await (await chat(url, "a", A)).text();
+    await (await chat(url, "b", A)).text();
+    await (await chat(url, "c", B)).text();
+    assert.deepEqual(seen, [null, "sdk-1", null]);
+    const of = async (sid) => (await (await fetch(`${url}/api/history`,
+      { headers: { "x-skill-session": sid } })).json()).turns.map((t) => t.user);
+    assert.deepEqual(await of(A), ["a", "b"]);
+    assert.deepEqual(await of(B), ["c"]);
+    // A reset is a new id from the page: nothing of A's carries over.
+    assert.deepEqual(await of("c".repeat(32)), []);
+  } finally {
+    await close();
+  }
+});
+
+test("a turn without a session id is refused", async () => {
+  const protoDir = makePrototype();
+  const { url, close } = await serve(protoDir, fakeTurn());
+  try {
+    const res = await fetch(`${url}/api/chat`, { method: "POST", body: JSON.stringify({ message: "a" }) });
+    assert.equal(res.status, 400);
   } finally {
     await close();
   }
@@ -93,9 +109,9 @@ test("conversations over the cap get 429 instead of waiting", async () => {
   const gate = new Promise((r) => { release = r; });
   const { url, close } = await serve(protoDir, fakeTurn({ gate }));
   try {
-    const first = fetch(`${url}/api/chat`, { method: "POST", body: JSON.stringify({ message: "a" }) });
+    const first = chat(url, "a", A);
     await new Promise((r) => setTimeout(r, 50));
-    const second = await fetch(`${url}/api/chat`, { method: "POST", body: JSON.stringify({ message: "b" }) });
+    const second = await chat(url, "b", B);
     assert.equal(second.status, 429);
     release();
     assert.equal((await first).status, 200);
@@ -128,19 +144,20 @@ test("pages carry a strict CSP; paths outside the base are 404; bad input is 400
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
     assert.equal((await fetch(url.replace(BASE, "/elsewhere/"))).status, 404);
-    assert.equal((await fetch(`${url}/api/chat`, { method: "POST", body: "{" })).status, 400);
-    assert.equal((await fetch(`${url}/api/chat`, { method: "POST", body: JSON.stringify({ message: " " }) })).status, 400);
+    assert.equal((await fetch(`${url}/api/chat`, { method: "POST", body: "{",
+      headers: { "x-skill-session": A } })).status, 400);
+    assert.equal((await chat(url, " ")).status, 400);
     assert.equal((await fetch(`${url}/../package.json`)).status, 404);
   } finally {
     await close();
   }
 });
 
-test("a forged cookie is ignored", async () => {
+test("a malformed session id is ignored", async () => {
   const protoDir = makePrototype();
   const { url, close } = await serve(protoDir, fakeTurn());
   try {
-    const res = await fetch(`${url}/api/history`, { headers: { cookie: "skill_sid=../../etc" } });
+    const res = await fetch(`${url}/api/history`, { headers: { "x-skill-session": "../../etc" } });
     assert.deepEqual(await res.json(), { turns: [] });
   } finally {
     await close();
@@ -164,7 +181,7 @@ test("the page's modules are served as JavaScript", async () => {
   const protoDir = makePrototype();
   const { url, close } = await serve(protoDir, fakeTurn());
   try {
-    for (const name of ["app.js", "markdown.mjs", "keys.mjs"]) {
+    for (const name of ["app.js", "markdown.mjs", "keys.mjs", "session.mjs"]) {
       const res = await fetch(`${url}/${name}`);
       assert.equal(res.status, 200, name);
       assert.match(res.headers.get("content-type"), /text\/javascript/);

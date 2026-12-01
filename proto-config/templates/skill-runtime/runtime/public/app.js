@@ -3,9 +3,12 @@
 // text (textContent), never as HTML — Markdown is turned into elements by markdown.mjs.
 import { parse, toDom } from "./markdown.mjs";
 import { shouldSend } from "./keys.mjs";
+import { currentSession, resetSession, sessionLabel } from "./session.mjs";
 const TEXT = {
   ko: {
-    chat: "채팅", send: "보내기", writing: "AI가 답을 쓰는 중", steps: "실행 과정", records: "기록처", newChat: "새 대화",
+    chat: "채팅", send: "보내기", writing: "AI가 답을 쓰는 중",
+    mySession: (l) => `내 세션 ${l}`,
+    resetConfirm: "내 세션을 초기화할까요? 지금까지의 대화는 화면에서 사라지고 새 대화로 시작합니다. 기록처에 남은 내용은 그대로입니다.", steps: "실행 과정", records: "기록처", newChat: "새 대화",
     placeholder: "실제 업무처럼 요청해 보세요 (Enter 전송, Shift+Enter 줄바꿈)", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
     failed: "답변을 받지 못했습니다. 다시 시도해 주세요.", skill: "skill", tool: "도구",
     denied: "거부됨", input: "입력", output: "출력", references: "함께 읽은 reference",
@@ -14,7 +17,9 @@ const TEXT = {
     fidelity: "이 미리보기는 Claude Agent SDK로 실행됩니다. Claude 계열 도구(Claude Code, Claude 데스크톱, claude.ai)에서는 거의 같게 동작하고, ChatGPT·Kiro·Amazon Quick에서는 근사치입니다. 셸, 파일 접근, 웹 검색은 없고, 데이터는 생성한 표본입니다.",
   },
   en: {
-    chat: "Chat", send: "Send", writing: "AI is writing", steps: "Execution", records: "System of record", newChat: "New chat",
+    chat: "Chat", send: "Send", writing: "AI is writing",
+    mySession: (l) => `My session ${l}`,
+    resetConfirm: "Reset my session? This conversation leaves the screen and a new one starts. What is in the system of record stays.", steps: "Execution", records: "System of record", newChat: "New chat",
     placeholder: "Ask the way you would at work (Enter to send, Shift+Enter for a new line)", busy: "Many conversations are running. Send again in a moment.",
     failed: "No answer came back. Try again.", skill: "skill", tool: "tool", thinking: "thinking",
     denied: "denied", input: "Input", output: "Output", references: "Reference files loaded",
@@ -25,6 +30,8 @@ const TEXT = {
 };
 
 let t = TEXT.ko;
+let session = currentSession(window.sessionStorage, location.pathname);
+const withSession = (init = {}) => ({ ...init, headers: { ...(init.headers ?? {}), "x-skill-session": session } });
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -133,7 +140,7 @@ async function loadRecords() {
 }
 
 async function loadHistory() {
-  const { turns } = await (await fetch("api/history")).json();
+  const { turns } = await (await fetch("api/history", withSession())).json();
   for (const turn of turns) {
     addMessage("user", turn.user);
     if (turn.answer) addMessage("assistant", turn.answer);
@@ -151,10 +158,10 @@ async function send(message) {
   // The AI bubble appears at once with typing dots, like the Discovery chat.
   const answer = addMessage("assistant", "");
   try {
-    const res = await fetch("api/chat", {
+    const res = await fetch("api/chat", withSession({
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ message }),
-    });
+    }));
     if (res.status === 429) {
       $("notice").textContent = t.busy;
       turn.remove();
@@ -226,10 +233,15 @@ async function main() {
     $("input").value = "";
     void send(message);
   };
-  $("new-chat").onclick = async () => {
-    await fetch("api/new", { method: "POST" });
+  const showSession = () => { $("session-label").textContent = t.mySession(sessionLabel(session)); };
+  showSession();
+  $("new-chat").onclick = () => {
+    if (!window.confirm(t.resetConfirm)) return;
+    session = resetSession(window.sessionStorage, location.pathname);
+    showSession();
     $("messages").replaceChildren();
     $("steps").replaceChildren(el("p", "empty", t.noSteps));
+    $("notice").textContent = "";
   };
   await Promise.all([loadHistory(), loadRecords()]);
 }

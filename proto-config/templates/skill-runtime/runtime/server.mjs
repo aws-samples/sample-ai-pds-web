@@ -3,10 +3,10 @@
 // Serves under PROTO_BASE_PATH (the AI-PDS proxy forwards the full public path).
 //
 // Three panes on one page: chat, the execution steps of each turn, and the system of record
-// (what the mock MCP wrote). Conversations continue per browser (cookie); the records are
-// shared by everyone using this prototype, so several people can carry one record forward.
+// (what the mock MCP wrote). Conversations continue per browser tab (a session id the page
+// sends, see SESSION_HEADER); the records are shared by everyone using this prototype, so
+// several people can carry one record forward.
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,6 @@ import { Store, isSessionId } from "./store.mjs";
 import { refreshToolsSnapshot } from "./tools-snapshot.mjs";
 
 const runtimeDir = dirname(fileURLToPath(import.meta.url));
-const COOKIE = "skill_sid";
 const MAX_MESSAGE = 8000;
 
 const STATIC = {
@@ -24,6 +23,7 @@ const STATIC = {
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/markdown.mjs": ["markdown.mjs", "text/javascript; charset=utf-8"],
   "/keys.mjs": ["keys.mjs", "text/javascript; charset=utf-8"],
+  "/session.mjs": ["session.mjs", "text/javascript; charset=utf-8"],
 };
 
 const SECURITY_HEADERS = {
@@ -58,12 +58,15 @@ async function readBody(req, limit = 32 * 1024) {
   }
 }
 
-function cookieSid(req) {
-  for (const part of (req.headers.cookie ?? "").split(";")) {
-    const [k, v] = part.trim().split("=");
-    if (k === COOKIE && isSessionId(v)) return v;
-  }
-  return null;
+/** The caller's session: a 32-hex id the page keeps per browser tab (sessionStorage) and sends
+ *  in this header. Per tab rather than per browser (a cookie would be): validation users often
+ *  share one laptop or open several tabs to try several roles, and each must be its own
+ *  conversation. Anything else is ignored. */
+const SESSION_HEADER = "x-skill-session";
+
+function headerSid(req) {
+  const value = req.headers[SESSION_HEADER];
+  return isSessionId(value) ? value : null;
 }
 
 /**
@@ -75,28 +78,19 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
   const store = new Store(protoDir);
   let active = 0;
 
-  function session(req) {
-    const existing = cookieSid(req);
-    if (existing) return { sid: existing, headers: {} };
-    const sid = randomBytes(16).toString("hex");
-    return {
-      sid,
-      headers: { "set-cookie": `${COOKIE}=${sid}; Path=${base || "/"}; HttpOnly; SameSite=Lax` },
-    };
-  }
-
   async function chat(req, res) {
     const body = await readBody(req);
     const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message || message.length > MAX_MESSAGE) return json(res, 400, { error: "message" });
-    const { sid, headers } = session(req);
+    const sid = headerSid(req);
+    if (!sid) return json(res, 400, { error: "session" });
     if (active >= store.settings().maxConversations) {
-      return json(res, 429, { error: "busy" }, headers);
+      return json(res, 429, { error: "busy" });
     }
     active += 1;
     const recordsBefore = store.records().length;
     const tracker = new TurnTracker();
-    res.writeHead(200, { "content-type": "text/event-stream", ...SECURITY_HEADERS, ...headers });
+    res.writeHead(200, { "content-type": "text/event-stream", ...SECURITY_HEADERS });
     const emit = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
     const abortController = new AbortController();
     res.on("close", () => abortController.abort());
@@ -143,13 +137,8 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
         return json(res, 200, { records: store.records() });
       }
       if (req.method === "GET" && path === "/api/history") {
-        const sid = cookieSid(req);
+        const sid = headerSid(req);
         return json(res, 200, { turns: sid ? store.turns(sid) : [] });
-      }
-      if (req.method === "POST" && path === "/api/new") {
-        const sid = randomBytes(16).toString("hex");
-        return json(res, 200, { ok: true }, {
-          "set-cookie": `${COOKIE}=${sid}; Path=${base || "/"}; HttpOnly; SameSite=Lax` });
       }
       if (req.method === "POST" && path === "/api/chat") return await chat(req, res);
       return send(res, 404, "text/plain", "not found");

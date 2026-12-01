@@ -79,3 +79,22 @@ test("the runner asks for thinking summaries", () => {
   const { options } = buildOptions({ protoDir: makePrototype(), parentEnv: { PATH: "/bin" } });
   assert.deepEqual(options.thinking, { type: "adaptive", display: "summarized" });
 });
+
+test("the tab keeps one session id per prototype path until it is reset", async () => {
+  const { currentSession, resetSession, sessionLabel, storageKey } = await import("../public/session.mjs");
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const ids = ["1", "2", "3", "4"].map((c) => c.repeat(32));
+  let n = 0;
+  const make = () => ids[n++];
+  const first = currentSession(storage, "/api/proto/p/s/", make);
+  assert.equal(currentSession(storage, "/api/proto/p/s/", make), first);        // a reload continues
+  assert.notEqual(currentSession(storage, "/api/proto/p/other/", make), first);  // another prototype
+  const fresh = resetSession(storage, "/api/proto/p/s/", make);
+  assert.notEqual(fresh, first);
+  assert.equal(currentSession(storage, "/api/proto/p/s/", make), fresh);
+  assert.equal(storageKey("/api/proto/p/s/"), "/api/proto/p/s/:skill-session");
+  assert.equal(sessionLabel("abcdef"), "#abcd");
+  const broken = { getItem: () => { throw new Error("off"); }, setItem: () => { throw new Error("off"); } };
+  assert.match(currentSession(broken, "/x/"), /^[a-f0-9]{32}$/);
+});
