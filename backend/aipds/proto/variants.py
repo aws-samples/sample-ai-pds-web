@@ -215,10 +215,17 @@ async def row(s3, slug: str) -> dict:
 
 
 async def comparison(s3, base: str) -> dict:
+    """The table. Without variants it is only the base's form (what the "add a variant" form
+    needs) — the panel sits under every card, and a card with nothing to compare must not cost
+    the reads of a full row."""
     reg = await load(s3, base)
+    head = {"base": base, "max": MAX_VARIANTS, "adopted": reg.adopted,
+            "adopted_reason": reg.adopted_reason, "adopted_at": reg.adopted_at,
+            "base_form": await solution_form.form_of(s3, base)}
+    if not reg.variants:
+        return {**head, "rows": []}
     rows = await asyncio.gather(*(row(s3, m) for m in reg.members()))
-    return {"base": base, "max": MAX_VARIANTS, "rows": list(rows), "adopted": reg.adopted,
-            "adopted_reason": reg.adopted_reason, "adopted_at": reg.adopted_at}
+    return {**head, "rows": list(rows)}
 
 
 _FORM_NAMES = {
