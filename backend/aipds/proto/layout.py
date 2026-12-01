@@ -64,11 +64,40 @@ _SLUGGED_RE = re.compile(
     r"^aiplc-docs/discovery/prototypes/([^/]+)/PROTOTYPE-\1\.md$")
 
 
+#: Variants (proto/variants.py): the same spec built in another form, id `{base}~{n}`. `~` is
+#: outside the slug character class the agent writes (`[a-z0-9-]`), so no spec id is ever read as
+#: a variant — and `discover` refuses a spec id that contains it, so none can pose as one.
+VARIANT_MARK = "~"
+_VARIANT_RE = re.compile(r"^(.+)~([2-9])$")
+
+#: Where a variant's web-owned documents go — outside `aiplc-docs/`, so the Discovery workspace
+#: never sees a variant's evidence (only the adopted variant's reaches Discovery, as an upload).
+VARIANTS_PREFIX = "prototype-variants/"
+
+
+def base_of(prototype_id: str) -> str:
+    """The prototype a variant id belongs to; the id itself for every non-variant."""
+    match = _VARIANT_RE.match(prototype_id)
+    return match.group(1) if match else prototype_id
+
+
+def is_variant(prototype_id: str) -> bool:
+    return _VARIANT_RE.match(prototype_id) is not None
+
+
+def variant_id(base: str, number: int) -> str:
+    return f"{base}{VARIANT_MARK}{number}"
+
+
 def _id_for(key: str) -> str | None:
     """If this S3 key is a spec, the id of its prototype; otherwise None."""
     if key == SINGLE_SPEC_KEY:
         return SINGLE_ID
     match = _SLUGGED_RE.match(key)
+    if match and VARIANT_MARK in match.group(1):
+        _log.warning("spec id %r contains %r, reserved for variants — skipped", match.group(1),
+                     VARIANT_MARK)
+        return None
     return match.group(1) if match else None
 
 
@@ -115,6 +144,7 @@ def spec_key(prototype_id: str) -> str:
     If they disagree, the card appears but builds and surveys cannot find the spec —
     tests/test_proto_layout.py pins that round trip.
     """
+    prototype_id = base_of(prototype_id)   # a variant builds from its base's spec
     if prototype_id == SINGLE_ID:
         return SINGLE_SPEC_KEY
     return (f"aiplc-docs/discovery/prototypes/{prototype_id}"
@@ -128,9 +158,19 @@ def artifact_dir(prototype_id: str) -> str:
     prototype's questionnaire appear alone in a `prototypes/prototype/` tree the agent never writes to,
     and the delete and archive paths would forget that tree.
     """
+    if is_variant(prototype_id):
+        # Web-owned documents of a variant (change history, demo notes, survey copies) — see
+        # VARIANTS_PREFIX. Discovery's own documents are read from the base (`input_dir`).
+        return f"{VARIANTS_PREFIX}{prototype_id}/docs"
     if prototype_id == SINGLE_ID:
         return "aiplc-docs/discovery/prototype"
     return f"aiplc-docs/discovery/prototypes/{prototype_id}"
+
+
+def input_dir(prototype_id: str) -> str:
+    """Where this prototype's Discovery-written inputs are (build instructions, design context,
+    iteration log, validation results). A variant reads its base's — read only."""
+    return artifact_dir(base_of(prototype_id))
 
 
 #: Name of the Step 3 build instructions. `prototype-validation.md:170` declares it with a singular path,
@@ -142,7 +182,7 @@ BUILD_INSTRUCTIONS = "build-instructions.md"
 
 def build_instructions_key(prototype_id: str) -> str:
     """id → build instructions path. Same directory as the spec."""
-    return f"{artifact_dir(prototype_id)}/{BUILD_INSTRUCTIONS}"
+    return f"{input_dir(prototype_id)}/{BUILD_INSTRUCTIONS}"
 
 
 #: Name of the Step 2 design-context question file (`prototype-validation.md` Step 2). Its Question 1
@@ -154,7 +194,7 @@ DESIGN_CONTEXT = "design-context.md"
 
 def design_context_key(prototype_id: str) -> str:
     """id → design-context path. Same directory as the spec."""
-    return f"{artifact_dir(prototype_id)}/{DESIGN_CONTEXT}"
+    return f"{input_dir(prototype_id)}/{DESIGN_CONTEXT}"
 
 
 #: Change history file name. A web-owned artifact — not in the upstream rules. It accumulates the
@@ -182,7 +222,7 @@ ITERATION_LOG = "iteration-log.md"
 
 def iteration_log_key(prototype_id: str) -> str:
     """id → iteration log path. Same directory as the spec."""
-    return f"{artifact_dir(prototype_id)}/{ITERATION_LOG}"
+    return f"{input_dir(prototype_id)}/{ITERATION_LOG}"
 
 
 #: Validation results — the upstream Step 6 artifact the iteration is based on. Build
@@ -193,7 +233,7 @@ VALIDATION_RESULTS = "validation-results.md"
 
 def validation_results_key(prototype_id: str) -> str:
     """id → validation results path. Same directory as the spec."""
-    return f"{artifact_dir(prototype_id)}/{VALIDATION_RESULTS}"
+    return f"{input_dir(prototype_id)}/{VALIDATION_RESULTS}"
 
 
 #: Survey aggregate file name. A web-owned artifact — not in the upstream rules. "결과 취합" (Synthesize results)

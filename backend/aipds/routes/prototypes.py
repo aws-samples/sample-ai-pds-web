@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.responses import Response
 
@@ -46,7 +46,7 @@ from aipds.proto.source import newest_source_mtime, source_entries
 from aipds.routes.proto_public import access_url_path
 from aipds.survey.store import survey_summary
 from aipds.handoff.readiness import ReconcileStatus, reconcile_status
-from aipds.proto import demo_notes, demo_tasks, solution_form, validation_evidence
+from aipds.proto import demo_notes, demo_tasks, solution_form, validation_evidence, variants
 from aipds.proto import attachments as proto_attachments
 from aipds.proto import prompts as proto_prompts
 from aipds.pathsafe import write_beneath
@@ -98,7 +98,21 @@ def _reject_traversal_params(request: Request) -> None:
             raise HTTPException(status_code=404, detail=f"invalid {name}")
 
 
-router = APIRouter(dependencies=[Depends(_reject_traversal_params)])
+async def reject_unknown_variant(request: Request) -> None:
+    """A variant id (`{base}~{n}`, proto/variants.py) addresses its base's spec, so an id nobody
+    created must not start a build or a survey on it. Only variant ids cost a read; every other
+    slug passes as before."""
+    slug = request.path_params.get("slug")
+    pid = request.path_params.get("pid")
+    if not slug or not pid or not proto_layout.is_variant(slug):
+        return
+    import aipds.app as app_module
+    if not await variants.is_known(app_module.s3_store_factory(pid), slug):
+        raise HTTPException(status_code=404, detail="unknown variant")
+
+
+router = APIRouter(dependencies=[Depends(_reject_traversal_params),
+                                 Depends(reject_unknown_variant)])
 
 # proto/layout.py is the sole owner of the layout rules -- this prefix and
 # regex used to drive card discovery here, and f-strings assembling the same
@@ -278,7 +292,13 @@ async def list_prototypes(pid: str):
     discovery_key_set = set(discovery_keys)
 
     host = app_module.proto_host()
-    ordered = sorted(slugs.items())
+    # Variants (proto/variants.py) follow their base, sharing its spec path. One registry read per
+    # base, in parallel; a base without variants lists exactly as before.
+    bases = sorted(slugs.items())
+    registries = await asyncio.gather(*(variants.load_for_listing(s3, slug) for slug, _ in bases))
+    ordered = [(m, spec_path) for (slug, spec_path), reg in zip(bases, registries)
+               for m in reg.members()]
+    variant_base = {v.id: reg.base for reg in registries for v in reg.variants}
     # **Run the per-slug S3 round trips up front, in parallel.** The loop used to
     # await `s3.list(bundle)` and the survey lookup sequentially for each card,
     # so N cards cost 2N round trips -- measured (2026-08-17): one round trip is
@@ -433,7 +453,9 @@ async def list_prototypes(pid: str):
                     # changes made with "수정하기" (Modify) should flow back into the documents.
                     # Discovery's rules already reconcile on request (discovery-config/CLAUDE.md),
                     # so the card only has to say when it is due and hand over the request.
-                    "spec_reconcile": spec_reconcile})
+                    "spec_reconcile": "not_needed" if slug in variant_base else spec_reconcile,
+                    # The base this card is a variant of; None for the base itself.
+                    "variant_of": variant_base.get(slug)})
     # Capacity travels with the list so a card can explain a 429 before the
     # user clicks (the cap is new -- MicroVM builds had no ceiling).
     return {"prototypes": out, **app_module.build_semaphore.snapshot()}
@@ -953,6 +975,92 @@ async def suggest_demo_tasks(pid: str, slug: str, body: DemoTasksBody | None = N
     if suggestion is None:
         raise HTTPException(status_code=404, detail="prototype spec not found")
     return _demo_tasks_view(suggestion, False, False)
+
+
+# ---- variants (proto/variants.py) ----
+
+class VariantBody(solution_form.Decision):
+    """The new variant's form decision (same fields as the form card)."""
+
+
+class AdoptBody(BaseModel):
+    variant: str
+    reason: str = Field(min_length=1, max_length=300)
+
+
+def _variant_error(exc: variants.VariantError) -> HTTPException:
+    return HTTPException(status_code=409, detail=exc.code)
+
+
+@router.get("/projects/{pid}/prototypes/{slug}/variants")
+async def get_variants(pid: str, slug: str):
+    import aipds.app as app_module
+    _require_registered(pid)
+    return await variants.comparison(app_module.s3_store_factory(pid), proto_layout.base_of(slug))
+
+
+@router.post("/projects/{pid}/prototypes/{slug}/variants", status_code=201)
+async def create_variant(pid: str, slug: str, body: VariantBody):
+    import aipds.app as app_module
+    _require_registered(pid)
+    s3 = app_module.s3_store_factory(pid)
+    try:
+        await s3.get(proto_layout.spec_key(slug))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="prototype spec not found")
+    try:
+        vid = await variants.create(s3, slug, solution_form.Decision(**body.model_dump()))
+    except variants.VariantError as exc:
+        raise _variant_error(exc)
+    if body.form in solution_form.SKILL_FORMS:
+        from aipds.proto import skill_runtime
+        try:
+            await asyncio.to_thread(skill_runtime.sync,
+                                    app_module._proto_root() / pid / vid / "prototype",
+                                    app_module.project_language(pid))
+        except Exception:
+            _log.exception("cloning the skill runtime template failed: %s/%s", pid, vid)
+    return {"id": vid, **await variants.comparison(s3, slug)}
+
+
+@router.put("/projects/{pid}/prototypes/{slug}/variants/adopt")
+async def adopt_variant(pid: str, slug: str, body: AdoptBody):
+    import aipds.app as app_module
+    _require_registered(pid)
+    s3 = app_module.s3_store_factory(pid)
+    try:
+        await variants.adopt(s3, proto_layout.base_of(slug), body.variant, body.reason)
+    except variants.VariantError as exc:
+        raise _variant_error(exc)
+    return await variants.comparison(s3, proto_layout.base_of(slug))
+
+
+@router.get("/projects/{pid}/prototypes/{slug}/variants/comparison")
+async def variant_comparison_markdown(pid: str, slug: str):
+    """The comparison summary the reflect box uploads to Discovery (design §9)."""
+    import aipds.app as app_module
+    _require_registered(pid)
+    base = proto_layout.base_of(slug)
+    s3 = app_module.s3_store_factory(pid)
+    reg = await variants.load(s3, base)
+    if not reg.variants:
+        raise HTTPException(status_code=404, detail="no variants")
+    return {"markdown": await variants.comparison_markdown(
+                s3, base, app_module.project_language(pid)),
+            "name": "variant-comparison.md", "adopted": reg.adopted,
+            "base_is_adopted": reg.adopted in (None, base)}
+
+
+@router.delete("/projects/{pid}/prototypes/{slug}/variant", status_code=204)
+async def delete_variant(pid: str, slug: str):
+    """Remove a variant: reset it (evidence snapshot included), then drop it from the list. The
+    base is never removed this way."""
+    import aipds.app as app_module
+    if not proto_layout.is_variant(slug):
+        raise HTTPException(status_code=409, detail="variant_base")
+    await reset_prototype(pid, slug)
+    await variants.forget(app_module.s3_store_factory(pid), slug)
+    return Response(status_code=204)
 
 
 # ---- skill preview activity (proto/skill_runtime.py) ----

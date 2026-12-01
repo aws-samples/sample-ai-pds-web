@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from starlette.responses import Response
 
 from aipds.survey.builder import build_questionnaire
@@ -17,7 +17,10 @@ from aipds.proto import layout as proto_layout
 
 _log = logging.getLogger(__name__)
 
-router = APIRouter()
+from aipds.routes.prototypes import reject_unknown_variant  # noqa: E402
+
+# A variant id (proto/variants.py) must have been created before a survey runs on it.
+router = APIRouter(dependencies=[Depends(reject_unknown_variant)])
 
 
 def _now() -> str:

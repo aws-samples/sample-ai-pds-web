@@ -526,6 +526,14 @@ def proto_session_factory(project_id: str, slug: str):
     # One meter for the session, shared by the builders it starts (a resume or an improvement
     # session builds a new one), so a response is never counted by two of them.
     usage = usage_recorder(project_id, "prototype")
+    if usage is not None:
+        # The same counts also go to this prototype's own meter, which the variant comparison
+        # reads (proto/variants.py) — the project's meter has no per-prototype split.
+        from aipds.proto.variants import usage_key
+        from aipds.token_usage import TeeRecorder
+        usage = TeeRecorder(usage, UsageRecorder(s3, project_id, "prototype",
+                                                 model_id=project_model(project_id),
+                                                 key=usage_key(slug)))
 
     def builder_factory(session_id: str, resume: bool):
         return PrototypeBuilder(

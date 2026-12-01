@@ -79,6 +79,14 @@ HOST_STARTING = "host_starting"
 # The prototype has build history, so its form cannot change without a reset
 # (proto/solution_form.py).
 FORM_LOCKED = "form_locked"
+# Variants (proto/variants.py): the per-spec limit is reached, the form is already one of the
+# variants', a variant was asked to have variants, the id is not one of this spec's, or the base
+# was asked to be removed as a variant.
+VARIANT_LIMIT = "variant_limit"
+VARIANT_SAME_FORM = "variant_same_form"
+VARIANT_OF_VARIANT = "variant_of_variant"
+VARIANT_UNKNOWN = "variant_unknown"
+VARIANT_BASE = "variant_base"
 # The sandbox wrapper is on but unusable (aipds/launcher.py) -- an operator must fix it.
 SANDBOX_UNAVAILABLE = "sandbox_unavailable"
 # For a failed reset, diagnosis needs to know what failed. It is sent appended
