@@ -46,7 +46,7 @@ from aipds.proto.source import newest_source_mtime, source_entries
 from aipds.routes.proto_public import access_url_path
 from aipds.survey.store import survey_summary
 from aipds.handoff.readiness import ReconcileStatus, reconcile_status
-from aipds.proto import demo_notes, demo_tasks, validation_evidence
+from aipds.proto import demo_notes, demo_tasks, solution_form, validation_evidence
 from aipds.proto import attachments as proto_attachments
 from aipds.proto import prompts as proto_prompts
 from aipds.pathsafe import write_beneath
@@ -940,6 +940,63 @@ async def suggest_demo_tasks(pid: str, slug: str, body: DemoTasksBody | None = N
     if suggestion is None:
         raise HTTPException(status_code=404, detail="prototype spec not found")
     return _demo_tasks_view(suggestion, False, False)
+
+
+# ---- solution form (proto/solution_form.py) ----
+
+class FormSuggestBody(BaseModel):
+    refresh: bool = False
+
+
+async def _solution_form_view(pid: str, slug: str) -> dict:
+    import aipds.app as app_module
+    s3 = app_module.s3_store_factory(pid)
+    decision = await solution_form.load(s3, slug)
+    suggestion, stale = await solution_form.view(s3, slug, app_module.project_language(pid))
+    return {"decision": decision.model_dump() if decision else None,
+            "suggestion": suggestion.model_dump() if suggestion else None,
+            "stale": stale,
+            # The form can no longer change without a reset (proto/solution_form.py header).
+            "locked": await solution_form.has_build_history(s3, slug),
+            "building": _building(pid, slug)}
+
+
+@router.get("/projects/{pid}/prototypes/{slug}/solution-form")
+async def get_solution_form(pid: str, slug: str):
+    _require_registered(pid)
+    return await _solution_form_view(pid, slug)
+
+
+@router.post("/projects/{pid}/prototypes/{slug}/solution-form/suggest")
+async def suggest_solution_form(pid: str, slug: str, body: FormSuggestBody | None = None):
+    import aipds.app as app_module
+    _require_registered(pid)
+    if _building(pid, slug):
+        raise HTTPException(status_code=409, detail=ec.BUILD_SESSION_ACTIVE)
+    try:
+        got = await solution_form.suggest(
+            app_module.s3_store_factory(pid), slug, app_module.solution_form_agent_factory(pid),
+            project_id=pid, language=app_module.project_language(pid),
+            refresh=body.refresh if body else False)
+    except Exception:
+        _log.exception("solution form suggestion failed: %s/%s", pid, slug)
+        raise HTTPException(status_code=502, detail="solution form suggestion failed")
+    if got is None:
+        raise HTTPException(status_code=404, detail="prototype spec not found")
+    return await _solution_form_view(pid, slug)
+
+
+@router.put("/projects/{pid}/prototypes/{slug}/solution-form")
+async def put_solution_form(pid: str, slug: str, body: solution_form.Decision):
+    import aipds.app as app_module
+    _require_registered(pid)
+    if _building(pid, slug):
+        raise HTTPException(status_code=409, detail=ec.BUILD_SESSION_ACTIVE)
+    try:
+        await solution_form.save(app_module.s3_store_factory(pid), slug, body)
+    except solution_form.Locked:
+        raise HTTPException(status_code=409, detail=ec.FORM_LOCKED)
+    return await _solution_form_view(pid, slug)
 
 
 # ---- handoff archive ----

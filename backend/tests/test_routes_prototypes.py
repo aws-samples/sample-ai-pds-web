@@ -2751,3 +2751,78 @@ def test_an_oversized_attachment_is_refused(proto_env):
 def test_attaching_needs_an_open_session(proto_env):
     _seed_spec(proto_env["s3"])
     assert _attach("logo.png", _PNG).status_code == 404
+
+
+# ---- solution form (proto/solution_form.py) ----
+
+_FORM_REPLY = json.dumps({
+    "scope": {"value": "task", "evidence": []},
+    "record_system": {"value": "not-needed", "evidence": []},
+    "candidates": [{"form": "ai-tool", "why": "lookup only", "loses": "no dashboard"}]})
+
+
+def _form_agent(monkeypatch, replies):
+    calls = []
+
+    def factory(_pid):
+        async def call(prompt):
+            calls.append(prompt)
+            return replies.pop(0)
+        return call
+    monkeypatch.setattr(app_module, "solution_form_agent_factory", factory)
+    return calls
+
+
+def test_no_form_decision_reads_as_before(proto_env):
+    _seed_spec(proto_env["s3"])
+    body = client.get(f"/projects/{PID}/prototypes/{SLUG}/solution-form").json()
+    assert body == {"decision": None, "suggestion": None, "stale": False, "locked": False,
+                    "building": False}
+
+
+def test_form_suggestion_is_on_request_and_never_decides(proto_env, monkeypatch):
+    _seed_spec(proto_env["s3"])
+    calls = _form_agent(monkeypatch, [_FORM_REPLY])
+    url = f"/projects/{PID}/prototypes/{SLUG}/solution-form"
+    client.get(url)
+    assert calls == []
+    body = client.post(f"{url}/suggest").json()
+    assert body["suggestion"]["candidates"][0]["form"] == "ai-tool"
+    assert body["decision"] is None
+    assert client.post(f"{url}/suggest").status_code == 200
+    assert len(calls) == 1
+
+
+def test_form_decision_is_saved_and_locked_after_a_build(proto_env):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    url = f"/projects/{PID}/prototypes/{SLUG}/solution-form"
+    assert client.put(url, json={"form": "ai-tool"}).status_code == 422   # reason required
+    resp = client.put(url, json={"form": "ai-tool", "memo": "lookup only",
+                                 "target_tools": ["claude"]})
+    assert resp.status_code == 200 and resp.json()["decision"]["form"] == "ai-tool"
+    s3.blobs[f"prototypes/{SLUG}/source/current.json"] = json.dumps({"gen": 1})
+    assert client.get(url).json()["locked"] is True
+    resp = client.put(url, json={"form": "app", "memo": "changed my mind"})
+    assert resp.status_code == 409 and resp.json()["detail"] == "form_locked"
+
+
+def test_form_cannot_change_mid_build(proto_env):
+    _seed_spec(proto_env["s3"])
+    session = FakePrototypeSession()
+    session.status = "building"
+    app_module.proto_sessions[(PID, SLUG)] = session
+    resp = client.put(f"/projects/{PID}/prototypes/{SLUG}/solution-form",
+                      json={"form": "ai-tool", "memo": "x"})
+    assert resp.status_code == 409
+
+
+def test_reset_keeps_the_form_decision_and_frees_the_form(proto_env, monkeypatch):
+    _seed_everything(proto_env, monkeypatch)
+    s3 = proto_env["s3"]
+    s3.blobs[f"prototypes/{SLUG}/solution-form.json"] = json.dumps(
+        {"form": "ai-tool", "memo": "x", "decided_at": "t"})
+    assert client.delete(f"/projects/{PID}/prototypes/{SLUG}").status_code == 204
+    names = {k.split("/", 3)[3] for k in _snapshot_keys(s3)}
+    assert "solution-form.json" in names
+    assert f"prototypes/{SLUG}/solution-form.json" not in s3.blobs

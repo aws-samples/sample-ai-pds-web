@@ -76,6 +76,9 @@ BUILD_SESSION_ACTIVE = "build_session_active"
 # one prototype overlapped once, and the second lost track of the first one's server unit --
 # every later start then failed on "unit already loaded" until a backend restart.
 HOST_STARTING = "host_starting"
+# The prototype has build history, so its form cannot change without a reset
+# (proto/solution_form.py).
+FORM_LOCKED = "form_locked"
 # The sandbox wrapper is on but unusable (aipds/launcher.py) -- an operator must fix it.
 SANDBOX_UNAVAILABLE = "sandbox_unavailable"
 # For a failed reset, diagnosis needs to know what failed. It is sent appended

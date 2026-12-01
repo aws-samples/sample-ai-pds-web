@@ -602,6 +602,12 @@ def demo_tasks_agent_factory(project_id: str):
     return one_shot_agent_factory(project_id, max_tokens=8000, source="demo")
 
 
+def solution_form_agent_factory(project_id: str):
+    """One-shot caller that suggests a prototype's form (proto/solution_form.py). Same shape as
+    demo task suggestions; counted with the prototype's usage."""
+    return one_shot_agent_factory(project_id, max_tokens=8000, source="prototype")
+
+
 def handoff_writer_factory(project_id: str):
     """Single-shot caller that writes the handoff package (open decisions and options).
 

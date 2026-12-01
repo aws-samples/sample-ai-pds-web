@@ -66,6 +66,7 @@ from pydantic import BaseModel
 from aipds.handoff import estimates as estimates_mod
 from aipds.handoff import fill as fill_mod
 from aipds.handoff import ledger as ledger_mod
+from aipds.proto import solution_form as solution_form_mod
 from aipds.handoff import open_rows
 from aipds.handoff import previous as previous_mod
 from aipds.handoff import supplement as supplement_mod
@@ -1584,7 +1585,8 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
             manifest = manifest.model_copy(update={"steps": fresh_steps()})
         # The ledger needs no model and the same originals and records yield the same table, so it is built first and is
         # vision.md's material as well as a package file.
-        ledger = ledger_mod.build(sources, record, language)
+        forms = await solution_form_mod.load_many(s3, [p.id for p in readiness.prototypes])
+        ledger = ledger_mod.build(sources, record, language, forms)
         material = _check_size(vision_material(sources, ledger))
         await state.save(manifest.model_copy(update={
             "sources": digests, "supplement": supplement, "truncated": []}))

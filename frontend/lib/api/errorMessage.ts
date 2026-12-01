@@ -32,6 +32,7 @@ const KEY_BY_CODE: Record<string, keyof Dict> = {
   build_session_active: "err.buildSessionActive",
   sandbox_unavailable: "err.sandboxUnavailable",
   host_starting: "err.hostStarting",
+  form_locked: "err.formLocked",
   init_incomplete: "err.initIncomplete",
   survey_closed: "err.surveyClosed",
   survey_full: "err.surveyFull",

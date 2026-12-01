@@ -6,6 +6,7 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { PrototypeCard } from "@/components/prototypes/PrototypeCard";
+import { SolutionFormCard } from "@/components/prototypes/SolutionFormCard";
 import { BuildPanel } from "@/components/prototypes/BuildPanel";
 import { SurveyPanel } from "@/components/prototypes/SurveyPanel";
 import { DemoPanel } from "@/components/prototypes/DemoPanel";
@@ -321,8 +322,8 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
         {list.data && list.data.prototypes.length > 0 && (
           <div className="grid gap-3">
             {list.data.prototypes.map((info) => (
+              <div key={info.slug}>
               <PrototypeCard
-                key={info.slug}
                 info={info}
                 busy={busySlug === info.slug || info.slug in hostPhases}
                 readOnly={readOnly}
@@ -352,6 +353,11 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
                 shareUrl={info.access_url
                   ? absoluteShareUrl(info.access_url) : undefined}
               />
+              {/* The form decision (backend proto/solution_form.py): ahead of the first build,
+                  a one-line summary after it. */}
+              <SolutionFormCard projectId={projectId} slug={info.slug}
+                                built={info.state !== "none"} readOnly={readOnly} />
+              </div>
             ))}
           </div>
         )}
