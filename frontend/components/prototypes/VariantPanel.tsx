@@ -13,8 +13,11 @@ import { useT } from "@/lib/i18n/provider";
 import { ApiError } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errorMessage";
 import { FORMS, type SolutionFormKind } from "@/lib/api/solutionForm";
+import { uploadFile } from "@/lib/api/client";
+import Link from "next/link";
 import {
-  adoptVariant, createVariant, deleteVariant, getVariants, type VariantComparison,
+  adoptVariant, createVariant, deleteVariant, getComparisonDoc, getVariants,
+  type VariantComparison,
 } from "@/lib/api/variants";
 import { FORM_LABEL } from "./SolutionFormCard";
 
@@ -39,6 +42,28 @@ export function VariantPanel({ projectId, slug, readOnly = false, onChanged, ver
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The Discovery request draft, once the comparison summary is uploaded (design §9).
+  const [draftHref, setDraftHref] = useState<string | null>(null);
+
+  async function prepareReflect() {
+    setBusy(true); setError(null); setDraftHref(null);
+    try {
+      const doc = await getComparisonDoc(projectId, slug);
+      if (!doc) throw new Error("no comparison");
+      const up = await uploadFile(projectId, new File([doc.markdown], doc.name, { type: "text/markdown" }));
+      const lines = [
+        t("variant.draftIntro").replace("{adopted}", doc.adopted ?? slug),
+        t(doc.base_is_adopted ? "variant.draftBaseAdopted" : "variant.draftBaseNotAdopted"),
+        t("variant.draftRule"),
+        t("variant.mention").replace("{path}", up.path),
+      ];
+      setDraftHref(`/projects/${projectId}/workspace?draft=${encodeURIComponent(lines.join("\n"))}`);
+    } catch {
+      setError(t("variant.reflectFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const reload = useCallback(async () => {
     try {
@@ -162,6 +187,19 @@ export function VariantPanel({ projectId, slug, readOnly = false, onChanged, ver
             <p className="mt-1 text-emerald-800">
               {t("variant.adoptedLine").replace("{id}", data.adopted).replace("{reason}", data.adopted_reason)}
             </p>
+          )}
+          {data.adopted && !readOnly && (
+            <div className="mt-2 flex gap-2 items-center">
+              <button type="button" className={btn} disabled={busy} onClick={() => void prepareReflect()}>
+                {t("variant.reflect")}
+              </button>
+              {draftHref && (
+                <Link href={draftHref}
+                      className="px-2.5 py-1 rounded-lg bg-violet-600 text-white font-bold">
+                  {t("variant.openDraft")}
+                </Link>
+              )}
+            </div>
           )}
           {adoptId && (
             <div className="mt-2 flex gap-2 items-center">

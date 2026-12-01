@@ -60,6 +60,8 @@ export interface PrototypeInfo {
   form?: "app" | "ai-tool" | "ai-tool-with-system" | "pipeline";
   /** The base prototype this card is a variant of (backend proto/variants.py); null for a base. */
   variant_of?: string | null;
+  /** On a base with variants: the variant the PM adopted (null until then). */
+  adopted_variant?: string | null;
   /** The access path containing the token (`/api/proto/t/{token}`). null if not hosting.
    *
    *  **The server builds it and sends it down** — the frontend does not assemble it from

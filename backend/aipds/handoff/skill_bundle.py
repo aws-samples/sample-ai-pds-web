@@ -238,14 +238,19 @@ async def archive_entries(s3, slugs: list[str], proto_root: Path, pid: str,
                           language: str) -> dict[str, bytes]:
     """Zip-relative path → bytes for every skill-form prototype of the project. One prototype puts
     its files at the package root; several put each under its own folder. Empty for none."""
-    decided = await solution_form.load_many(s3, slugs)
-    skill = {slug: d for slug, d in sorted(decided.items()) if d.form in solution_form.SKILL_FORMS}
+    from aipds.proto import variants
+    # Each spec is represented by its adopted variant (proto/variants.py); the base itself when
+    # there are no variants or none was adopted.
+    chosen = {slug: await variants.adopted_of(s3, slug) for slug in slugs}
+    decided = await solution_form.load_many(s3, list(chosen.values()))
+    skill = {slug: (vid, decided[vid]) for slug, vid in sorted(chosen.items())
+             if vid in decided and decided[vid].form in solution_form.SKILL_FORMS}
     if not skill:
         return {}
     out: dict[str, bytes] = {}
     single = len(skill) == 1
-    for slug, decision in skill.items():
-        files = await bundle(s3, slug, proto_root / pid / slug, decision, language)
+    for slug, (vid, decision) in skill.items():
+        files = await bundle(s3, vid, proto_root / pid / vid, decision, language)
         prefix = "" if single else f"{slug}/"
         out.update({prefix + rel: data for rel, data in files.items()})
     return out

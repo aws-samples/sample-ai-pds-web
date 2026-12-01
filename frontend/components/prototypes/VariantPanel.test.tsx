@@ -56,3 +56,23 @@ describe("VariantPanel", () => {
     expect(screen.queryByRole("button", { name: "다른 형태로도 빌드해 보기" })).toBeNull();
   });
 });
+
+describe("VariantPanel reflect", () => {
+  it("uploads the comparison summary and opens a draft that names it", async () => {
+    const client = await import("@/lib/api/client");
+    vi.spyOn(api, "getVariants").mockResolvedValue({ ...TWO, adopted: "returns~2", adopted_reason: "x" });
+    vi.spyOn(api, "getComparisonDoc").mockResolvedValue({
+      markdown: "# 형태별 변형 비교\n", name: "variant-comparison.md", adopted: "returns~2",
+      base_is_adopted: false });
+    const upload = vi.spyOn(client, "uploadFile").mockResolvedValue({
+      path: "uploads/ab/variant-comparison.md", original: null, chars: 10, truncated: false });
+    render(<VariantPanel projectId="p" slug="returns" />);
+    fireEvent.click(await screen.findByRole("button", { name: "비교 결과를 Discovery에 반영" }));
+    const link = await screen.findByRole("link", { name: "Discovery에서 요청 초안 열기" });
+    expect((upload.mock.calls[0][1] as File).name).toBe("variant-comparison.md");
+    const draft = new URL(link.getAttribute("href")!, "http://x").searchParams.get("draft")!;
+    expect(draft).toContain("`returns~2`를 채택");
+    expect(draft).toContain("채택하지 않은 원본의 것");
+    expect(draft).toContain("[첨부 파일: uploads/ab/variant-comparison.md");
+  });
+});

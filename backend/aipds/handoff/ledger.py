@@ -46,6 +46,7 @@ _TEXT = {
         "handoff_columns": ("질문", "답", "답한 시각"),
         "unknown": "모름 (열린 결정으로 넘김)", "checking": "확인 중",
         "forms_title": "## 프로토타입 형태 (PM)",
+        "variant_adopted": "채택", "variant_compared": "비교, 채택 안 함",
         "forms_columns": ("프로토타입", "형태", "기록처", "대상 AI 도구", "이유", "결정 시각"),
         "forms": {"app": "앱", "ai-tool": "개인 AI 도구 (skill + MCP)",
                   "ai-tool-with-system": "AI 도구 + 기존 시스템 (skill + MCP + 기록 규칙)",
@@ -75,6 +76,7 @@ _TEXT = {
         "handoff_columns": ("Question", "Answer", "Answered at"),
         "unknown": "Unknown (moved to open decisions)", "checking": "Being checked with",
         "forms_title": "## Prototype form (PM)",
+        "variant_adopted": "adopted", "variant_compared": "compared, not adopted",
         "forms_columns": ("Prototype", "Form", "System of record", "Target AI tools", "Reason",
                           "Decided at"),
         "forms": {"app": "App", "ai-tool": "Personal AI tool (skill + MCP)",
@@ -148,7 +150,8 @@ def _cite(path: str) -> str:
 
 
 def build(contents: Mapping[str, str], record: supplement_mod.Supplement, language: str,
-          forms: Mapping[str, "SolutionForm"] | None = None) -> str:
+          forms: Mapping[str, "SolutionForm"] | None = None,
+          variant_status: Mapping[str, str] | None = None) -> str:
     """Question files (workspace path → content), handoff tab records and the prototypes' form
     decisions (slug → decision, proto/solution_form.py) → `decisions.md`.
 
@@ -185,7 +188,7 @@ def build(contents: Mapping[str, str], record: supplement_mod.Supplement, langua
         head = "| " + " | ".join(cols) + " |\n|" + "---|" * len(cols)
         body = "\n".join("| " + " | ".join(_cell(c) for c in row) + " |" for row in handoff)
         parts.append(f"{lab['handoff_title']}\n\n{head}\n{body}")
-    form_rows = _form_rows(forms or {}, lab)
+    form_rows = _form_rows(forms or {}, lab, variant_status or {})
     if form_rows:
         cols = lab["forms_columns"]
         head = "| " + " | ".join(cols) + " |\n|" + "---|" * len(cols)
@@ -194,13 +197,19 @@ def build(contents: Mapping[str, str], record: supplement_mod.Supplement, langua
     return "\n\n".join(parts) + "\n"
 
 
-def _form_rows(forms: Mapping[str, "SolutionForm"], lab: dict) -> list[tuple[str, ...]]:
+def _form_rows(forms: Mapping[str, "SolutionForm"], lab: dict,
+               variant_status: Mapping[str, str]) -> list[tuple[str, ...]]:
+    """`variant_status`: id → "adopted" / "compared" for specs built as variants
+    (proto/variants.py). Those rows are listed whatever their form — the comparison is the
+    decision — and say whether the PM adopted them."""
     rows = []
     for slug in sorted(forms):
         f = forms[slug]
-        if f.form == "app":
+        status = variant_status.get(slug)
+        if f.form == "app" and status is None:
             continue
-        rows.append((slug, lab["forms"].get(f.form, f.form), f.record_name or "-",
+        name = slug if status is None else f"{slug} ({lab['variant_' + status]})"
+        rows.append((name, lab["forms"].get(f.form, f.form), f.record_name or "-",
                      ", ".join(f.target_tools) or "-", f.memo, f.decided_at))
     return rows
 

@@ -299,6 +299,7 @@ async def list_prototypes(pid: str):
     ordered = [(m, spec_path) for (slug, spec_path), reg in zip(bases, registries)
                for m in reg.members()]
     variant_base = {v.id: reg.base for reg in registries for v in reg.variants}
+    adopted_by_base = {reg.base: reg.adopted for reg in registries if reg.variants}
     # **Run the per-slug S3 round trips up front, in parallel.** The loop used to
     # await `s3.list(bundle)` and the survey lookup sequentially for each card,
     # so N cards cost 2N round trips -- measured (2026-08-17): one round trip is
@@ -455,7 +456,9 @@ async def list_prototypes(pid: str):
                     # so the card only has to say when it is due and hand over the request.
                     "spec_reconcile": "not_needed" if slug in variant_base else spec_reconcile,
                     # The base this card is a variant of; None for the base itself.
-                    "variant_of": variant_base.get(slug)})
+                    "variant_of": variant_base.get(slug),
+                    # On a base with variants: the one the PM adopted (None until then).
+                    "adopted_variant": adopted_by_base.get(slug)})
     # Capacity travels with the list so a card can explain a 429 before the
     # user clicks (the cap is new -- MicroVM builds had no ceiling).
     return {"prototypes": out, **app_module.build_semaphore.snapshot()}

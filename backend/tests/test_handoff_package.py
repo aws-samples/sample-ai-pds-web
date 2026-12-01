@@ -1521,3 +1521,28 @@ def test_a_skill_form_prototype_ships_its_bundle(env, tmp_path):
     assert "skill + 모의 MCP로 검증했습니다" in files[root + "README.md"].decode()
     # Still no prototype source beyond the skills, and no runtime state.
     assert not any(".runtime-home" in n or "/prototype/" in n for n in files)
+
+
+def test_the_adopted_variant_stands_for_its_spec_in_the_package(env, tmp_path):
+    """Variants (proto/variants.py): the package takes the adopted variant's form and bundle, and
+    the ledger lists every compared variant with whether it was adopted."""
+    client, s3, _ = env
+    _seed(client, "pkg-var", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    vid = f"{slug}~2"
+    client.portal.call(s3.put, f"prototype-variants/{slug}.json", json.dumps({
+        "base": slug, "variants": [{"id": vid, "created_at": "t"}], "adopted": vid,
+        "adopted_reason": "대화로 충분했다", "adopted_at": "t"}))
+    client.portal.call(s3.put, f"prototypes/{vid}/solution-form.json", json.dumps({
+        "form": "ai-tool", "memo": "조회만 한다", "target_tools": ["claude"], "decided_at": "t"}))
+    skills = tmp_path / "pkg-var" / vid / "prototype" / "skills" / "triage"
+    skills.mkdir(parents=True)
+    (skills / "SKILL.md").write_text("---\nname: triage\n---\n", encoding="utf-8")
+    client.post("/projects/pkg-var/handoff/package")
+    body = _wait_settled(client, "pkg-var")
+    ledger = body["files"]["decisions.md"]
+    assert f"| {vid} (채택) | 개인 AI 도구" in ledger
+    assert f"| {slug} (비교, 채택 안 함) | 앱 |" in ledger
+    files = _archive(client, "pkg-var")
+    assert "pkg-var-handoff/skill/triage/SKILL.md" in files
+    assert "pkg-var-handoff/record-rules.md" not in files       # ai-tool has no system of record

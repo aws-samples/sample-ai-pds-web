@@ -1564,6 +1564,29 @@ class _Progress:
 Caller = Callable[[str, Callable[[int, bool], None]], Awaitable[str]]
 
 
+async def _form_decisions(s3: S3StoreLike, ids: list[str]):
+    """The form decisions the ledger lists (proto/solution_form.py), with every variant of a spec
+    that has some and whether it was adopted (proto/variants.py)."""
+    from aipds.proto import variants as variants_mod
+    members: list[str] = []
+    status: dict[str, str] = {}
+    for pid in ids:
+        reg = await variants_mod.load(s3, pid)
+        if not reg.variants:
+            members.append(pid)
+            continue
+        adopted = reg.adopted if reg.adopted in reg.members() else None
+        for m in reg.members():
+            members.append(m)
+            status[m] = "adopted" if m == adopted else "compared"
+    forms = await solution_form_mod.load_many(s3, members)
+    # A member without a decision is the undecided base, an app build.
+    for m in status:
+        if m not in forms:
+            forms[m] = solution_form_mod.SolutionForm(form="app", memo="-", decided_at="-")
+    return forms, status
+
+
 async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness: Readiness,
               language: str, call: Caller, started: Manifest,
               folder: str = archive_folder("project"), fresh: bool = False) -> Manifest:
@@ -1585,8 +1608,8 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
             manifest = manifest.model_copy(update={"steps": fresh_steps()})
         # The ledger needs no model and the same originals and records yield the same table, so it is built first and is
         # vision.md's material as well as a package file.
-        forms = await solution_form_mod.load_many(s3, [p.id for p in readiness.prototypes])
-        ledger = ledger_mod.build(sources, record, language, forms)
+        forms, variant_status = await _form_decisions(s3, [p.id for p in readiness.prototypes])
+        ledger = ledger_mod.build(sources, record, language, forms, variant_status)
         material = _check_size(vision_material(sources, ledger))
         await state.save(manifest.model_copy(update={
             "sources": digests, "supplement": supplement, "truncated": []}))
