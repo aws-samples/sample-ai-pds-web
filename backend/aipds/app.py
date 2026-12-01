@@ -915,6 +915,9 @@ app.include_router(history.router, dependencies=_PROJECT_AUTH)
 from aipds.routes import uploads  # noqa: E402
 app.include_router(uploads.router, dependencies=_PROJECT_AUTH)
 
+from aipds.routes import work_context as work_context_routes  # noqa: E402
+app.include_router(work_context_routes.router, dependencies=_PROJECT_AUTH)
+
 from aipds.routes import prototypes  # noqa: E402
 app.include_router(prototypes.router, dependencies=_PROJECT_AUTH)
 
