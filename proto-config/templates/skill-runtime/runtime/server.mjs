@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TurnTracker } from "./log.mjs";
 import { Store, isSessionId } from "./store.mjs";
+import { refreshToolsSnapshot } from "./tools-snapshot.mjs";
 
 const runtimeDir = dirname(fileURLToPath(import.meta.url));
 const COOKIE = "skill_sid";
@@ -67,7 +68,8 @@ function cookieSid(req) {
  * The request handler. `runTurn` is injected so tests can drive the server without the SDK.
  * `protoDir` is the prototype tree (the parent of runtime/).
  */
-export function createApp({ protoDir, base = "", runTurn, now = () => new Date() }) {
+export function createApp({ protoDir, base = "", runTurn, now = () => new Date(),
+  snapshotTools = false }) {
   const store = new Store(protoDir);
   let active = 0;
 
@@ -118,6 +120,7 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
     });
     emit({ type: "done", summary });
     res.end();
+    if (snapshotTools) void refreshToolsSnapshot(protoDir);
   }
 
   return async function handle(req, res) {
@@ -160,7 +163,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const protoDir = dirname(runtimeDir);
   const base = (process.env.PROTO_BASE_PATH || "").replace(/\/+$/, "");
   const port = Number(process.env.PORT || 4000);
-  createServer(createApp({ protoDir, base, runTurn })).listen(port, "127.0.0.1", () => {
-    console.log(`skill runtime listening on 127.0.0.1:${port}${base}`);
-  });
+  createServer(createApp({ protoDir, base, runTurn, snapshotTools: true }))
+    .listen(port, "127.0.0.1", () => {
+      console.log(`skill runtime listening on 127.0.0.1:${port}${base}`);
+      void refreshToolsSnapshot(protoDir, { force: true });
+    });
 }

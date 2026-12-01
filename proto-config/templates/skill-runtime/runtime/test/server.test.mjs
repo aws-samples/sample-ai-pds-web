@@ -146,3 +146,16 @@ test("a forged cookie is ignored", async () => {
     await close();
   }
 });
+
+test("the tools snapshot is written from tools/list and only refreshed on change", async () => {
+  const { refreshToolsSnapshot } = await import("../tools-snapshot.mjs");
+  const protoDir = makePrototype();
+  let calls = 0;
+  const connect = async () => { calls += 1; return [{ name: "get_order", description: "read", inputSchema: {}, annotations: {} }]; };
+  const first = await refreshToolsSnapshot(protoDir, { connect });
+  assert.equal(first.tools[0].name, "get_order");
+  assert.equal(JSON.parse(readFileSync(join(protoDir, ".runtime-home", "tools.json"), "utf8")).server, "mock");
+  assert.equal(await refreshToolsSnapshot(protoDir, { connect }), null);
+  assert.equal(calls, 1);
+  assert.ok(await refreshToolsSnapshot(protoDir, { connect, force: true }));
+});

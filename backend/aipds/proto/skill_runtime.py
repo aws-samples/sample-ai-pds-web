@@ -214,9 +214,48 @@ async def archive(s3, slug: str, proto_dir: Path, usage=None) -> int:
                     usage.add_sdk_usage(turn["usage"], turn.get("model"))
         await s3.put(key, text)
         written += 1
+    tools = _local_tools(proto_dir)
+    if tools is not None:
+        key = tools_key(slug)
+        try:
+            previous = await s3.get(key)
+        except FileNotFoundError:
+            previous = None
+        if previous != tools:
+            await s3.put(key, tools)
     if written and usage is not None:
         await usage.flush()
     return written
+
+
+def tools_key(slug: str) -> str:
+    """The archived `tools/list` snapshot of the mock MCP (runtime/tools-snapshot.mjs)."""
+    return f"{records_prefix(slug)}preview-tools.json"
+
+
+def _local_tools(proto_dir: Path) -> str | None:
+    try:
+        text = read_text_beneath(Path(proto_dir), ".runtime-home/tools.json")
+        json.loads(text)
+        return text
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+
+
+async def tools_snapshot(s3, slug: str, proto_dir: Path) -> dict | None:
+    """The mock MCP's tools as the preview last listed them: the local snapshot first, else the
+    archived one. None if the preview never ran."""
+    text = _local_tools(proto_dir)
+    if text is None:
+        try:
+            text = await s3.get(tools_key(slug))
+        except FileNotFoundError:
+            return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("tools"), list) else None
 
 
 async def archived_turns(s3, slug: str) -> list[dict]:

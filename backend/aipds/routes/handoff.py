@@ -16,7 +16,7 @@ from aipds import doc_revisions
 from aipds.agent import prompts
 from aipds.answer_summary import answer_summary
 from aipds.audit_log import UserInput
-from aipds.handoff import ledger, package, readiness, supplement
+from aipds.handoff import ledger, package, readiness, skill_bundle, supplement
 from aipds.parsers.questions import parse_question_file
 from aipds.proto.layout import discover as discover_prototypes
 from aipds.proto.source import design_entries
@@ -258,6 +258,13 @@ async def download_handoff_package(pid: str):
     built = await package.read_package(s3, manifest)
     design = await _design(pid, paths)
     _fresh_fixed_files(pid, built, design=bool(design))
+    # Skill-form prototypes add their bundle (handoff/skill_bundle.py); none adds nothing.
+    skill_files = await skill_bundle.archive_entries(
+        s3, sorted(discover_prototypes(paths)), app_module._proto_root(), pid,
+        app_module.project_language(pid))
+    if skill_files and package.README in built:
+        built[package.README] += skill_bundle.readme_note(app_module.project_language(pid),
+                                                          single="mcp-spec.md" in skill_files)
     raw = package.archive_originals(
         await package.read_sources(ws.runner.read_file, package.archive_candidates(paths)))
     uploads = await s3.list(_UPLOADS)
@@ -277,6 +284,8 @@ async def download_handoff_package(pid: str):
         # The brand guide the prototype applied, as reference for the team's technical
         # environment document — it reached the prototype only through the build workspace.
         for path, data in design.items():
+            zf.writestr(root + path, data)
+        for path, data in skill_files.items():
             zf.writestr(root + path, data)
     return Response(content=buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": _content_disposition(pid)})
