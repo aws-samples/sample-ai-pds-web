@@ -9,7 +9,7 @@ import { en } from "@/lib/i18n/en";
 import { ko } from "@/lib/i18n/ko";
 import type { PackageView, Readiness, SupplementView } from "@/lib/api/handoff";
 import { GenerationProgress } from "./GenerationProgress";
-import { PackagePanel, startRequest } from "./PackagePanel";
+import { fileOrder, PackagePanel, startRequest } from "./PackagePanel";
 import { ReadinessPanel } from "./ReadinessPanel";
 import { ResetDialog, savedAnswers } from "./ResetDialog";
 import { SupplementForm, toUpdate } from "./SupplementForm";
@@ -699,5 +699,18 @@ describe("ResetDialog", () => {
     // VIEW: 1 fixed-question answer + 1 superseded answer.
     expect(savedAnswers(VIEW)).toBe(2);
     expect(savedAnswers(null)).toBe(0);
+  });
+});
+
+describe("fileOrder", () => {
+  it("lists the package files in reading order, then each skill-form bundle by folder", () => {
+    const files = Object.fromEntries([
+      "b/skill/x/SKILL.md", "fidelity.md", "vision.md", "b/mcp-spec.md", "README.md", "mcp-spec.md",
+      "skill/t/SKILL.md", "record-rules.md", "other.md",
+    ].map((n) => [n, ""]));
+    expect(fileOrder(files)).toEqual([
+      "README.md", "vision.md", "mcp-spec.md", "record-rules.md", "fidelity.md", "skill/t/SKILL.md",
+      "b/mcp-spec.md", "b/skill/x/SKILL.md",
+    ]);
   });
 });
