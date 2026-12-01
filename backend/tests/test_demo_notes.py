@@ -88,3 +88,37 @@ async def test_records_without_validates_keep_the_three_column_table():
     s3 = FakeS3Store()
     await demo_notes.add(s3, SLUG, _body(), language="ko")
     assert "| 과업 | 결과 | 메모 |" in s3.blobs[NOTES]
+
+
+# ---- skill calls (skill forms) ----
+
+def _skill_task(**over):
+    data = {"task": "이 주문이 반품되는지 판단하기", "outcome": "done", "note": ""}
+    data.update(over)
+    return data
+
+
+async def test_a_judged_skill_call_gets_its_own_column():
+    """Whether the right skill was invoked is judged per task by the person who watched; a record
+    without any expectation keeps its old table."""
+    s3 = FakeS3Store()
+    await demo_notes.add(s3, SLUG, _body(tasks=[
+        _skill_task(expected_skill="return-check", invoked_skills=["return-check"], skill_call="right"),
+        _skill_task(task="날씨 묻기", expected_skill="", invoked_skills=["return-check"], skill_call="wrong"),
+        _skill_task(task="교환 문의", expected_skill="return-check"),
+    ]), language="ko")
+    md = s3.blobs[NOTES]
+    assert "| 과업 | 결과 | skill 호출 (기대 → 실제) | 메모 |" in md
+    assert "| return-check → return-check · 맞음 |" in md
+    assert "| 불리지 않아야 함 → return-check · 틀림 |" in md
+    assert "| return-check → 대화 연결 안 함 · 판정 안 함 |" in md
+
+    tally = demo_notes.tally_skill_calls(await demo_notes.load(s3, SLUG), "ko")
+    assert (tally.judged, tally.right, tally.unjudged) == (2, 1, 1)
+    assert tally.wrong == (("날씨 묻기", "불리지 않아야 함", "return-check"),)
+
+
+def test_a_judgment_needs_an_expectation():
+    with pytest.raises(ValueError):
+        demo_notes.TaskResult.model_validate(_skill_task(skill_call="right"))
+    assert demo_notes.TaskResult.model_validate(_skill_task()).expected_skill is None

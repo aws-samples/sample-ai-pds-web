@@ -301,3 +301,39 @@ def conversations_view(turns: list[dict]) -> list[dict]:
                      **summarize(items)})
     rows.sort(key=lambda r: str(r["last_at"]), reverse=True)
     return rows
+
+
+# ---- skill catalog ----
+
+#: Same folder-name rule as the runtime's `skillNames` (runtime/skills.mjs): only these are invoked.
+_SKILL_DIR = re.compile(r"^prototype/skills/([a-z0-9][a-z0-9-]*)/SKILL\.md$")
+_FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
+_DESCRIPTION = re.compile(r"^description:\s*(.*?)\s*$", re.MULTILINE)
+
+#: Kept short: the catalog goes into a prompt and to the demo panel, and the description is what
+#: decides whether the skill is invoked, so its opening is what matters.
+MAX_DESCRIPTION = 300
+
+
+def skill_catalog(entries: dict[str, bytes]) -> list[dict]:
+    """The skills the preview can invoke, from the source entries (proto/source.source_entries):
+    `[{"name", "description"}]` sorted by name. `name` is the folder name the runtime registers
+    and the execution summary records; `description` comes from the SKILL.md frontmatter, which is
+    what decides whether the skill is invoked."""
+    out = []
+    for rel, data in entries.items():
+        m = _SKILL_DIR.match(rel)
+        if not m:
+            continue
+        text = data.decode("utf-8", "replace")
+        front = _FRONTMATTER.match(text)
+        desc = _DESCRIPTION.search(front.group(1)) if front else None
+        description = (desc.group(1).strip().strip("\"'") if desc else "")
+        out.append({"name": m.group(1), "description": description[:MAX_DESCRIPTION]})
+    return sorted(out, key=lambda s: s["name"])
+
+
+async def catalog(s3, slug: str, build_dir: Path) -> list[dict]:
+    """`skill_catalog` of the prototype's current source (local build tree first, else S3)."""
+    from aipds.proto.source import source_entries
+    return skill_catalog(dict(await source_entries(build_dir=build_dir, s3=s3, slug=slug)))

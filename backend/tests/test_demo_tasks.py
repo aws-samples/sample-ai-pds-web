@@ -181,3 +181,52 @@ def test_both_prompts_carry_the_same_constraints():
                    ("성능·보안", "performance, security")):
         assert ko in demo_tasks.PROMPT_KO
         assert en in demo_tasks.PROMPT_EN
+
+
+# ---- expected skills (skill forms) ----
+
+CATALOG = [{"name": "return-check", "description": "Use when asked whether an order can be returned"}]
+
+
+def _decide(s3, form, **kw):
+    s3.blobs[f"prototypes/{SLUG}/solution-form.json"] = json.dumps(
+        {"form": form, "memo": "m", "decided_at": "t", **kw})
+
+
+async def test_a_skill_form_gets_an_expected_skill_per_task_and_an_off_scope_task():
+    s3 = FakeS3Store()
+    _seed(s3)
+    _decide(s3, "ai-tool")
+    reply = json.dumps({"hypothesis": "h", "tasks": [
+        {"task": "이 주문이 반품되는지 판단하기", "validates": "", "expected_skill": "return-check"},
+        {"task": "오늘 날씨 묻기", "validates": "", "expected_skill": ""},
+        {"task": "교환 신청하기", "validates": "", "expected_skill": "made-up-skill"},
+    ]}, ensure_ascii=False)
+    agent = Agent(reply)
+    got = await _suggest(s3, agent, skills=CATALOG)
+    assert "- return-check: Use when asked whether an order can be returned" in agent.prompts[0]
+    assert "skill이 맡지 않는 요청 과업을 하나 넣고" in agent.prompts[0]
+    # A name the model made up is not kept as an expectation.
+    assert [t.expected_skill for t in got.tasks] == ["return-check", "", None]
+
+
+async def test_an_app_prompt_and_tasks_carry_no_skills():
+    s3 = FakeS3Store()
+    _seed(s3)
+    agent = Agent(json.dumps({"hypothesis": "h", "tasks": [
+        {"task": "후보 찾기", "validates": "", "expected_skill": "return-check"}]}))
+    got = await _suggest(s3, agent, skills=CATALOG)
+    assert "expected_skill" not in agent.prompts[0]
+    assert got.tasks[0].expected_skill is None
+
+
+async def test_no_tools_changes_the_form_text_and_the_key():
+    s3 = FakeS3Store()
+    _seed(s3)
+    _decide(s3, "ai-tool")
+    with_tools = await demo_tasks.gather(s3, SLUG)
+    _decide(s3, "ai-tool", no_tools=True)
+    without = await demo_tasks.gather(s3, SLUG)
+    assert with_tools.key() != without.key()
+    prompt = demo_tasks.build_prompt(without, "ko")
+    assert "연결할 도구 없음" in prompt and "모의 MCP" not in prompt

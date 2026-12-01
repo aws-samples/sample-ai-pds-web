@@ -22,10 +22,11 @@ from __future__ import annotations
 
 import json
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from aipds.proto import layout
 
@@ -43,6 +44,8 @@ def notes_key(slug: str) -> str:
 
 
 Outcome = Literal["done", "stuck", "skipped"]
+#: The recorder's judgment of whether the right skill (or none) was invoked for a task.
+SkillCall = Literal["right", "wrong"]
 
 
 class Participant(BaseModel):
@@ -58,6 +61,22 @@ class TaskResult(BaseModel):
     #: The pain point or hypothesis a suggested task checks (proto/demo_tasks.py). Kept on the
     #: record itself so the notes still say what was tested after the suggestions change.
     validates: str = Field(default="", max_length=120)
+    #: Skill forms: which skill this task should invoke — a skill name, "" for "no skill should
+    #: be invoked" (a request outside the skills' scope), None when not checked. A skill that is
+    #: right but never invoked is unusable, so this is validated per task, not only overall.
+    expected_skill: str | None = Field(default=None, max_length=80)
+    #: Skills the preview conversation linked to this task invoked (skill_runtime.conversations_view);
+    #: None when no conversation was linked.
+    invoked_skills: list[str] | None = Field(default=None, max_length=20)
+    #: Whether the call was right, as judged by the person who watched — never derived from the two
+    #: fields above: a different skill may still have been the right call, and the reason is theirs.
+    skill_call: SkillCall | None = None
+
+    @model_validator(mode="after")
+    def _judged_against_an_expectation(self) -> "TaskResult":
+        if self.skill_call is not None and self.expected_skill is None:
+            raise ValueError("skill_call needs expected_skill")
+        return self
 
 
 class PreviewSummary(BaseModel):
@@ -128,6 +147,9 @@ _LABELS = {
         "preview_line": ("대화 {conversations}개 · 턴 {turns}회 · 불린 skill {skills} · "
                          "도구 호출 {tool_calls}회 · 기록처 쓰기 {record_writes}건"),
         "none": "없음",
+        "skill_call": "skill 호출 (기대 → 실제)",
+        "no_skill": "불리지 않아야 함", "not_linked": "대화 연결 안 함",
+        "right": "맞음", "wrong": "틀림", "unjudged": "판정 안 함",
     },
     "en": {
         "title": "# Demo notes",
@@ -144,12 +166,27 @@ _LABELS = {
         "preview_line": ("{conversations} conversation(s) · {turns} turn(s) · skills invoked: "
                          "{skills} · {tool_calls} tool call(s) · {record_writes} record write(s)"),
         "none": "none",
+        "skill_call": "Skill call (expected → actual)",
+        "no_skill": "no skill should be invoked", "not_linked": "no conversation linked",
+        "right": "right", "wrong": "wrong", "unjudged": "not judged",
     },
 }
 
 
 def _cell(text: str) -> str:
     return text.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").strip()
+
+
+def skill_call_text(t: TaskResult, L: dict) -> str:
+    """`expected → actual · judgment` for one task, or "" when the task was not checked."""
+    if t.expected_skill is None:
+        return ""
+    expected = t.expected_skill or L["no_skill"]
+    if t.invoked_skills is None:
+        actual = L["not_linked"]
+    else:
+        actual = ", ".join(t.invoked_skills) or L["none"]
+    return f"{expected} → {actual} · {L[t.skill_call] if t.skill_call else L['unjudged']}"
 
 
 def render(records: list[DemoRecord], language: str) -> str:
@@ -168,21 +205,45 @@ def render(records: list[DemoRecord], language: str) -> str:
                 conversations=p.conversations, turns=p.turns,
                 skills=", ".join(p.skills) or L["none"], tool_calls=p.tool_calls,
                 record_writes=p.record_writes))
-        if r.tasks and any(t.validates.strip() for t in r.tasks):
-            # The column appears only when a task carries it, so records written by hand
-            # (or before the field existed) keep their three-column table.
-            parts += ["", f"| {L['task']} | {L['validates']} | {L['outcome']} | {L['note']} |",
-                      "|---|---|---|---|"]
-            parts += [f"| {_cell(t.task)} | {_cell(t.validates)} | {L[t.outcome]} | {_cell(t.note)} |"
-                      for t in r.tasks]
-        elif r.tasks:
-            parts += ["", f"| {L['task']} | {L['outcome']} | {L['note']} |", "|---|---|---|"]
-            parts += [f"| {_cell(t.task)} | {L[t.outcome]} | {_cell(t.note)} |" for t in r.tasks]
+        if r.tasks:
+            # Optional columns appear only when a task carries them, so records written by hand
+            # (or before the fields existed) keep their three-column table.
+            cols = [(L["task"], lambda t: _cell(t.task))]
+            if any(t.validates.strip() for t in r.tasks):
+                cols.append((L["validates"], lambda t: _cell(t.validates)))
+            cols.append((L["outcome"], lambda t: L[t.outcome]))
+            if any(t.expected_skill is not None for t in r.tasks):
+                cols.append((L["skill_call"], lambda t: _cell(skill_call_text(t, L))))
+            cols.append((L["note"], lambda t: _cell(t.note)))
+            parts += ["", "| " + " | ".join(c for c, _ in cols) + " |", "|" + "---|" * len(cols)]
+            parts += ["| " + " | ".join(f(t) for _, f in cols) + " |" for t in r.tasks]
         if r.notes.strip():
             parts += ["", f"**{L['notes']}**", ""]
             parts += [f"> {line}" if line.strip() else ">" for line in r.notes.strip().splitlines()]
         parts.append("")
     return "\n".join(parts)
+
+
+@dataclass(frozen=True)
+class SkillCallTally:
+    """Judged skill calls over a prototype's demo records (handoff fidelity.md)."""
+    judged: int
+    right: int
+    #: (task, expected, actual) of each call judged wrong, in record order.
+    wrong: tuple[tuple[str, str, str], ...]
+    #: Tasks with an expected skill that nobody judged.
+    unjudged: int
+
+
+def tally_skill_calls(records: list[DemoRecord], language: str) -> SkillCallTally:
+    L = _LABELS["en" if language == "en" else "ko"]
+    checked = [t for r in records for t in r.tasks if t.expected_skill is not None]
+    judged = [t for t in checked if t.skill_call is not None]
+    wrong = tuple((t.task, t.expected_skill or L["no_skill"],
+                   L["not_linked"] if t.invoked_skills is None else (", ".join(t.invoked_skills) or L["none"]))
+                  for t in judged if t.skill_call == "wrong")
+    return SkillCallTally(judged=len(judged), right=sum(t.skill_call == "right" for t in judged),
+                          wrong=wrong, unjudged=len(checked) - len(judged))
 
 
 async def _rewrite(s3, slug: str, language: str) -> list[DemoRecord]:

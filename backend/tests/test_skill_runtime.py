@@ -126,3 +126,18 @@ def test_the_template_tests_pass():
     run = subprocess.run(["node", "--test", *tests], cwd=TEMPLATE, capture_output=True,
                          text=True, timeout=120)
     assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]
+
+
+def test_the_skill_catalog_reads_names_and_descriptions():
+    entries = {
+        "prototype/skills/return-check/SKILL.md":
+            b"---\nname: return-check\ndescription: \"Use when asked about returns\"\n---\n# Steps\n",
+        "prototype/skills/no-front/SKILL.md": b"# No frontmatter\n",
+        "prototype/skills/return-check/references/rules.md": b"# rules",
+        "prototype/skills/Bad_Name/SKILL.md": b"---\ndescription: x\n---\n",
+        "prototype/mcp/tools.ts": b"",
+    }
+    assert skill_runtime.skill_catalog(entries) == [
+        {"name": "no-front", "description": ""},
+        {"name": "return-check", "description": "Use when asked about returns"},
+    ]

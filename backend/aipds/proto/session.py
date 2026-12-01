@@ -242,6 +242,8 @@ class PrototypeSession:
         #: The deliverable form, read at `start()` (proto/solution_form.py). "app" until then.
         self._form: str = "app"
         self._record_name = ""
+        #: `ai-tool` validated without any tool connection (solution_form.Decision.no_tools).
+        self._no_tools = False
         self.status: SessionStatus = "starting"
         self._builder: BuilderLike | None = None
         self._session_id: str | None = None
@@ -545,7 +547,9 @@ class PrototypeSession:
         # restored tree). "app" — also without a decision — changes nothing below.
         self._form = await solution_form.form_of(self._s3, self.slug)
         if self._form in solution_form.SKILL_FORMS:
-            self._record_name = await self._decided_record_name()
+            decided = await solution_form.load(self._s3, self.slug)
+            self._record_name = decided.record_name if decided is not None else ""
+            self._no_tools = decided.no_tools if decided is not None else False
             try:
                 await asyncio.to_thread(skill_runtime.sync, build_dir / "prototype",
                                         self._language)
@@ -630,10 +634,6 @@ class PrototypeSession:
             set_form(self._form)
         self.status = "ready"
         self._arm_idle_timer()
-
-    async def _decided_record_name(self) -> str:
-        decided = await solution_form.load(self._s3, self.slug)
-        return decided.record_name if decided is not None else ""
 
     async def _plant(self, build_dir: Path, key: str) -> str | None:
         """Copy one Discovery document from S3 into cwd at the same path. Its text, or None.
@@ -932,13 +932,14 @@ class PrototypeSession:
         """
         if self._form in solution_form.SKILL_FORMS or self._form == "pipeline":
             # The form changes what is built; app (and no decision) keeps the prompts as they were.
-            note = prompts.form_note(self._language, self._form, record_name=self._record_name)
+            note = prompts.form_note(self._language, self._form, record_name=self._record_name,
+                                     no_tools=self._no_tools)
             if self._prompt_kind == "plan" and self._form in solution_form.SKILL_FORMS:
                 return prompts.skill_plan_prompt(
                     self._language, request=request, spec_key=self._spec_key(),
                     instructions_key=self._instructions_key,
                     iteration_log_key=self._iteration_log_key,
-                    results_key=self._results_key, form_note=note)
+                    results_key=self._results_key, form_note=note, no_tools=self._no_tools)
             return self._first_prompt_by_kind(request) + note
         return self._first_prompt_by_kind(request)
 

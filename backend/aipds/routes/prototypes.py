@@ -949,17 +949,29 @@ def _building(pid: str, slug: str) -> bool:
     return session is not None and session.status in _WORKING_STATUSES
 
 
-def _demo_tasks_view(suggestion, stale: bool, building: bool) -> dict:
+def _demo_tasks_view(suggestion, stale: bool, building: bool, skills: list[dict]) -> dict:
     return {"suggestion": suggestion.model_dump() if suggestion else None,
-            "stale": stale, "building": building}
+            "stale": stale, "building": building, "skills": skills}
+
+
+async def _skill_catalog(pid: str, slug: str, s3) -> list[dict]:
+    """The skills a skill-form preview can invoke (skill_runtime.skill_catalog), for the expected
+    skill of each demo task. Empty for every other form, so an app's view is as before."""
+    import aipds.app as app_module
+    from aipds.proto import skill_runtime
+    if await solution_form.form_of(s3, slug) not in solution_form.SKILL_FORMS:
+        return []
+    return await skill_runtime.catalog(s3, slug, beneath(app_module._proto_root(), pid, slug))
 
 
 @router.get("/projects/{pid}/prototypes/{slug}/demo-tasks")
 async def get_demo_tasks(pid: str, slug: str):
     import aipds.app as app_module
     _require_registered(pid)
-    suggestion, stale = await demo_tasks.view(app_module.s3_store_factory(pid), slug)
-    return _demo_tasks_view(suggestion, stale, _building(pid, slug))
+    s3 = app_module.s3_store_factory(pid)
+    suggestion, stale = await demo_tasks.view(s3, slug)
+    return _demo_tasks_view(suggestion, stale, _building(pid, slug),
+                            await _skill_catalog(pid, slug, s3))
 
 
 @router.post("/projects/{pid}/prototypes/{slug}/demo-tasks")
@@ -969,18 +981,19 @@ async def suggest_demo_tasks(pid: str, slug: str, body: DemoTasksBody | None = N
     if _building(pid, slug):
         raise HTTPException(status_code=409, detail=ec.BUILD_SESSION_ACTIVE)
     s3 = app_module.s3_store_factory(pid)
+    skills = await _skill_catalog(pid, slug, s3)
     try:
         suggestion = await demo_tasks.suggest(
             s3, slug, app_module.demo_tasks_agent_factory(pid), project_id=pid,
             language=app_module.project_language(pid),
-            refresh=body.refresh if body else False)
+            refresh=body.refresh if body else False, skills=skills)
     except Exception:
         # Model/AWS detail can carry credentials -- log it, return a sanitized reason.
         _log.exception("demo task suggestion failed: %s/%s", pid, slug)
         raise HTTPException(status_code=502, detail="demo task suggestion failed")
     if suggestion is None:
         raise HTTPException(status_code=404, detail="prototype spec not found")
-    return _demo_tasks_view(suggestion, False, False)
+    return _demo_tasks_view(suggestion, False, False, skills)
 
 
 # ---- variants (proto/variants.py) ----

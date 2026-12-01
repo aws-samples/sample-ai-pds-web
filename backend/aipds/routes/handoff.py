@@ -217,9 +217,10 @@ async def _skill_files(pid: str, paths: list[str]) -> dict[str, bytes]:
 
 
 def _skill_dirs(skill_files: dict[str, bytes]) -> list[str]:
-    """The bundle folders (skill_bundle.folders) read back from the bundle: each holds one `mcp-spec.md`."""
-    return sorted(path[:-len("mcp-spec.md")] for path in skill_files
-                  if path == "mcp-spec.md" or path.endswith("/mcp-spec.md"))
+    """The bundle folders (skill_bundle.folders) read back from the bundle: each holds one
+    `fidelity.md` (`mcp-spec.md` is absent for a prototype with no tool connection)."""
+    return sorted(path[:-len("fidelity.md")] for path in skill_files
+                  if path == "fidelity.md" or path.endswith("/fidelity.md"))
 
 
 def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,

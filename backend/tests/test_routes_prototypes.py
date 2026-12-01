@@ -2547,10 +2547,12 @@ def test_demo_tasks_are_suggested_once_and_then_read_back(proto_env, monkeypatch
     _seed_spec(proto_env["s3"])
     calls = _demo_agent(monkeypatch, [_TASKS_REPLY])
     url = f"/projects/{PID}/prototypes/{SLUG}/demo-tasks"
-    assert client.get(url).json() == {"suggestion": None, "stale": False, "building": False}
+    # An app prototype has no skills to expect, so the catalog is empty.
+    assert client.get(url).json() == {"suggestion": None, "stale": False, "building": False,
+                                      "skills": []}
     body = client.post(url).json()
     assert body["suggestion"]["tasks"] == [
-        {"task": "find today's pending request", "validates": "PP#1"}]
+        {"task": "find today's pending request", "validates": "PP#1", "expected_skill": None}]
     assert client.post(url).json()["suggestion"] == body["suggestion"]
     assert len(calls) == 1
     got = client.get(url).json()

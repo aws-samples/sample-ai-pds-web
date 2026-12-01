@@ -49,6 +49,7 @@ _TEXT = {
         "variant_adopted": "채택", "variant_compared": "비교, 채택 안 함",
         "forms_columns": ("프로토타입", "형태", "기록처", "대상 AI 도구", "이유", "결정 시각"),
         "forms": {"app": "앱", "ai-tool": "개인 AI 도구 (skill + MCP)",
+                  "ai-tool-no-tools": "개인 AI 도구 (skill만, 연결할 도구 없음)",
                   "ai-tool-with-system": "AI 도구 + 기존 시스템 (skill + MCP + 기록 규칙)",
                   "pipeline": "파이프라인 대상 (앱 빌드로 판정 로직 검증)"},
         "stages": {"envision": "Envision", "solution_analysis": "솔루션 분석",
@@ -80,6 +81,7 @@ _TEXT = {
         "forms_columns": ("Prototype", "Form", "System of record", "Target AI tools", "Reason",
                           "Decided at"),
         "forms": {"app": "App", "ai-tool": "Personal AI tool (skill + MCP)",
+                  "ai-tool-no-tools": "Personal AI tool (skills only, no tool connection)",
                   "ai-tool-with-system": "AI tool on an existing system (skill + MCP + recording rules)",
                   "pipeline": "Pipeline candidate (decision logic validated with an app build)"},
         "stages": {"envision": "Envision", "solution_analysis": "Solution analysis",
@@ -209,7 +211,8 @@ def _form_rows(forms: Mapping[str, "SolutionForm"], lab: dict,
         if f.form == "app" and status is None:
             continue
         name = slug if status is None else f"{slug} ({lab['variant_' + status]})"
-        rows.append((name, lab["forms"].get(f.form, f.form), f.record_name or "-",
+        form = lab["forms"].get("ai-tool-no-tools" if f.no_tools else f.form, f.form)
+        rows.append((name, form, f.record_name or "-",
                      ", ".join(f.target_tools) or "-", f.memo, f.decided_at))
     return rows
 

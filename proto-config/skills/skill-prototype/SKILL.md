@@ -25,12 +25,23 @@ prototype/
 Do not touch `runtime/`, `package.json`, `package-lock.json` or `.gitignore`: they are the
 template, owned by AI-PDS Web.
 
+## With no tool connection
+
+When the opening turn says the PM decided to validate **with no tool connection**, every input
+comes from the user in chat or as an attachment. Skip `mcp/` entirely (no `tools.ts`, no seed
+data) and steps 2 and 5 below; the skill works only from what the user hands over. If the spec's
+Sample Interactions need data the user could not hand over — a lookup, history, a record — stop and
+tell the PM before building: the form decision needs another look. `changes` then says
+`Runtime form: skills only (Claude Agent SDK)`.
+
 ## Order of work
 
 1. Read the spec. Agent Requirements become the skill, Tools become mock MCP tools, Sample
    Interactions become the scenarios you check against.
 2. Write `mcp/data/seed.json` and `mcp/tools.ts` (see `references/mock-mcp.md`).
-3. Write the skill (see `references/skill-writing.md`).
+3. Write the skill (see `references/skill-writing.md`). The demo checks, task by task, whether
+   the right skill was invoked — and whether none was for a request outside its scope — so the
+   `description` must name the requests it is for and the ones it is not.
 4. Write `prototype.json`.
 5. Check the mock server starts: `cd prototype && npm ci && timeout 5 npx tsx mcp/tools.ts < /dev/null`
    exits without a stack trace. That is the whole runtime check; the preview itself is opened by the

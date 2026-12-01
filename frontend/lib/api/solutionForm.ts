@@ -16,6 +16,8 @@ export interface FormDecisionInput {
   record_name: string;
   target_tools: AiTool[];
   memo: string;
+  /** `ai-tool` only: validated with no tool connection — every input comes from the user. */
+  no_tools?: boolean;
 }
 
 export interface FormDecision extends FormDecisionInput { decided_at: string }

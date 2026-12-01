@@ -55,6 +55,26 @@ describe("SolutionFormCard", () => {
       form: "ai-tool", memo: "조회만 하면 끝" }));
   });
 
+  it("offers no tool connection only for a personal AI tool, unticked, and clears it on a switch", async () => {
+    render(<SolutionFormCard projectId="p" slug="s" built={false} />);
+    await screen.findByText("결과물 형태 정하기");
+    expect(screen.queryByLabelText(/연결할 도구 없이 검증/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(/개인 AI 도구/));
+    const box = screen.getByLabelText(/연결할 도구 없이 검증/);
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByLabelText(/AI 도구 \+ 기존 시스템/));
+    expect(screen.queryByLabelText(/연결할 도구 없이 검증/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(/개인 AI 도구/));
+    expect(screen.getByLabelText(/연결할 도구 없이 검증/)).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/연결할 도구 없이 검증/));
+    fireEvent.change(screen.getByLabelText(/PM이 정한 이유/), { target: { value: "붙여 넣은 문의만 본다" } });
+    fireEvent.click(screen.getByRole("button", { name: "형태 저장" }));
+    expect(await screen.findByTestId("form-summary")).toHaveTextContent("연결할 도구 없음");
+    expect(api.saveSolutionForm).toHaveBeenCalledWith("p", "s", expect.objectContaining({
+      form: "ai-tool", no_tools: true }));
+  });
+
   it("a built prototype without a decision reads as an app", async () => {
     render(<SolutionFormCard projectId="p" slug="s" built />);
     await screen.findByText(/정하지 않음/);

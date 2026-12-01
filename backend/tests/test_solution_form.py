@@ -159,3 +159,30 @@ def test_ledger_without_forms_is_unchanged():
     only_app = {"b": solution_form.SolutionForm(form="app", memo="x", decided_at="t")}
     assert ledger.build({}, supplement.Supplement(), "ko", only_app) == base
     assert ledger.build({}, supplement.Supplement(), "ko", {}) == base
+
+
+# ---- no tool connection ----
+
+def test_no_tools_is_only_for_a_personal_ai_tool():
+    """Data access is the first thing real work runs into, so dropping the tools is the PM's call for
+    the one form whose inputs can all come from the user."""
+    assert _decision("ai-tool", no_tools=True).no_tools is True
+    for form in ("ai-tool-with-system", "app", "pipeline"):
+        with pytest.raises(ValueError):
+            _decision(form, no_tools=True)
+    assert _decision("ai-tool").no_tools is False
+
+
+async def test_build_history_locks_no_tools_with_the_form():
+    s3 = FakeS3Store()
+    await solution_form.save(s3, SLUG, _decision("ai-tool", no_tools=True))
+    s3.blobs[f"prototypes/{SLUG}/source/current.json"] = json.dumps({"gen": 1})
+    with pytest.raises(solution_form.Locked):
+        await solution_form.save(s3, SLUG, _decision("ai-tool"))
+    assert (await solution_form.save(s3, SLUG, _decision("ai-tool", no_tools=True, memo="고침"))).no_tools
+
+
+def test_the_ledger_names_a_form_with_no_tools():
+    saved = solution_form.SolutionForm(**_decision("ai-tool", no_tools=True).model_dump(), decided_at="t")
+    text = ledger.build({}, supplement.Supplement(), "ko", {SLUG: saved})
+    assert "개인 AI 도구 (skill만, 연결할 도구 없음)" in text

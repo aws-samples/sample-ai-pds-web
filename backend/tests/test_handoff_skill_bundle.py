@@ -78,3 +78,16 @@ def test_the_claude_line_does_not_say_to_ship_the_skills_as_is():
     for language in ("ko", "en"):
         text = skill_bundle.fidelity(["claude"], language)
         assert "그대로 넣고" not in text and "Put the skill folder in as is" not in text
+
+
+def test_fidelity_without_tools_and_with_judged_calls():
+    from aipds.proto.demo_notes import SkillCallTally
+    text = skill_bundle.fidelity([], "ko", tools=False)
+    assert "연결할 도구 없이 검증하기로 했습니다" in text and "mcp__mock__" not in text
+    assert "과업별 skill 호출을 판정하지 않았습니다" in text
+    calls = SkillCallTally(judged=3, right=2, wrong=(("날씨 묻기", "불리지 않아야 함", "return-check"),),
+                           unjudged=1)
+    text = skill_bundle.fidelity(["claude"], "ko", calls=calls)
+    assert "판정한 과업 3개 중 2개에서 호출이 맞았습니다" in text
+    assert "- 날씨 묻기 — 기대 불리지 않아야 함 → 실제 return-check" in text
+    assert "판정하지 않은 과업이 1개" in text

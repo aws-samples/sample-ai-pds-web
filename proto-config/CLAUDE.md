@@ -127,6 +127,7 @@ In a skill form:
 - **No new npm packages.** The mock server may use only what the template ships: `@modelcontextprotocol/sdk`, `zod`, and `tsx` to run TypeScript without a build. Adding, removing or upgrading a package is refused.
 - **No scripts in skills.** The preview has no shell, so a script would never run. Put every calculation in a mock MCP tool.
 - **The spec's sections map like this:** Agent Requirements → the skill, Tools → mock MCP tools, Sample Interactions → the scenarios the preview is validated with.
+- **With no tool connection** — only when the opening turn says the PM decided so — every input comes from the user in chat or as an attachment: do not write `prototype/mcp/` at all, and the skills do all the work. If the spec needs data the user cannot hand over, tell the PM before building.
 - **On an existing system** the mock MCP must have a write tool whose input states what is written, where, under whose name and with which criteria version. What it writes goes to `mcp/data/records.json` (the template's `.gitignore` already lists it).
 - **Data is generated samples only**, as everywhere in this contract.
-- **When declaring completion**, include the line `Runtime form: skill + mock MCP (Claude Agent SDK)` in `changes`. It explains, when Discovery reconciles the spec, why the build does not use the SDK the spec names.
+- **When declaring completion**, include the line `Runtime form: skill + mock MCP (Claude Agent SDK)` in `changes` (`Runtime form: skills only (Claude Agent SDK)` with no tool connection). It explains, when Discovery reconciles the spec, why the build does not use the SDK the spec names.
