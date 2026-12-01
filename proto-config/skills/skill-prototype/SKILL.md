@@ -52,8 +52,9 @@ template, owned by AI-PDS Web.
 ```
 
 `attachments` is on by default: validation users can attach files to a message, and the model gets
-them the way Claude takes files itself — images, PDFs and text files (MD, TXT, CSV, JSON…) as they
-are, with no conversion (Word, Excel and similar are refused with a hint to save as PDF or CSV).
+them the way the Claude apps take files — images, PDFs and text files (MD, TXT, CSV, JSON…) as
+they are, Word documents as their extracted text. Excel is refused (the apps need code execution
+for it, which the preview lacks), so a task built around spreadsheets should take CSV.
 Set it to `false` only when the task takes no files at all. When the spec's Sample Interactions
 involve a document, write the skill so it works from the attached file, and mention the file in an
 example request.

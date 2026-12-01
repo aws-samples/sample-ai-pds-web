@@ -28,13 +28,16 @@ and `canUseTool` plus a PreToolUse hook on every tool deny anything else
 
 ## Attachments
 
-Files attached in the chat reach the model the way Claude takes files itself, with no
-conversion: images as image blocks, PDFs as document blocks, text files (MD, TXT, CSV, JSON, HTML,
-VTT…) as plain-text document blocks titled with the file name. The browser reads the file and
-sends it with the message (`runtime/attachments.mjs`, `public/attach.mjs`); nothing is stored, and
-the conversation log keeps names, kinds and sizes. Word, Excel, PowerPoint and HWP(X) have no
-native block and are refused with a hint to save as PDF or CSV. The first attachment in a tab asks
-the user to confirm the file is sample data.
+Files attached in the chat reach the model the way the Claude apps take them
+(support.claude.com, "Upload files to Claude"): images as image blocks, PDFs as document blocks,
+text files (MD, TXT, CSV, JSON, HTML, VTT…) as plain-text document blocks titled with the file
+name — read in the browser and sent as they are (`runtime/attachments.mjs`, `public/attach.mjs`).
+A Word document goes as its extracted text, which is what the apps give the model; the browser
+cannot read DOCX, so AI-PDS Web extracts it (`/__aipds/docx-text` under the prototype path,
+behind its access cookie, `backend/aipds/proto/preview_attachments.py`) — plain text, not the
+Discovery chat's Markdown. Excel is refused (the apps need code execution for it), as are
+PowerPoint and HWP (the apps do not take them). Nothing is stored; the conversation log keeps
+names, kinds and sizes. The first attachment in a tab asks the user to confirm it is sample data.
 
 ## Tests
 

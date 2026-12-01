@@ -42,6 +42,9 @@ PUBLIC_PATHS = {
     "/proto/t/{token}",
     "/proto/{pid}/{slug}",
     "/proto/{pid}/{slug}/{path:path}",
+    # Word text for a skill preview's attachment — behind the same access cookie as the proxy
+    # (asserted in test_preview_attachments.py).
+    "/proto/{pid}/{slug}/__aipds/docx-text",
 }
 
 

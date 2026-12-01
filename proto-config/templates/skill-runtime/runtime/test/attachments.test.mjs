@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as attach from "../attachments.mjs";
-import { ACCEPT, classify, dataConsentKey } from "../public/attach.mjs";
+import { ACCEPT, classify, dataConsentKey, docxUrl } from "../public/attach.mjs";
 import { createApp } from "../server.mjs";
 import { makePrototype } from "./helpers.mjs";
 
@@ -36,15 +36,19 @@ test("malformed or too many attachments are refused", () => {
   assert.deepEqual(attach.check(undefined), []);
 });
 
-test("the page takes images, PDFs and text files and points office files to PDF or CSV", () => {
+test("the page follows what the Claude apps take", () => {
   assert.deepEqual(classify("화면.PNG", 10), { kind: "image", media_type: "image/png" });
   assert.equal(classify("요청서.pdf", 10).kind, "pdf");
+  assert.equal(classify("요청서.docx", 10).kind, "docx");            // as extracted text
   for (const n of ["a.md", "a.csv", "a.json", "a.vtt", "a.html"]) assert.equal(classify(n, 10).kind, "text", n);
-  for (const n of ["a.docx", "a.xlsx", "a.pptx", "a.hwpx"]) assert.equal(classify(n, 10).error, "office", n);
+  for (const n of ["a.xlsx", "a.xls"]) assert.equal(classify(n, 10).error, "sheet", n);
+  for (const n of ["a.pptx", "a.hwpx", "a.hwp"]) assert.equal(classify(n, 10).error, "unsupported", n);
+  assert.equal(classify("a.doc", 10).error, "legacy");
   assert.equal(classify("a.exe", 10).error, "type");
   assert.deepEqual(classify("big.png", 4_000_000), { error: "size", kind: "image" });
   assert.equal(classify("big.pdf", 5_000_000).error, "size");
-  assert.ok(!ACCEPT.includes(".docx") && ACCEPT.includes(".pdf") && ACCEPT.includes(".csv"));
+  assert.ok(ACCEPT.includes(".docx") && !ACCEPT.includes(".xlsx") && ACCEPT.includes(".csv"));
+  assert.equal(docxUrl("/api/proto/p/s/"), "/api/proto/p/s/__aipds/docx-text");
   assert.equal(dataConsentKey("/api/proto/p/s/"), "/api/proto/p/s/:attach-consent");
 });
 

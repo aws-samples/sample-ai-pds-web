@@ -4,7 +4,7 @@
 import { parse, toDom } from "./markdown.mjs";
 import { shouldSend } from "./keys.mjs";
 import { currentSession, resetSession, sessionLabel } from "./session.mjs";
-import { ACCEPT, MAX_FILES, classify, dataConsentKey } from "./attach.mjs";
+import { ACCEPT, MAX_FILES, classify, dataConsentKey, docxUrl } from "./attach.mjs";
 const TEXT = {
   ko: {
     chat: "채팅", send: "보내기", writing: "AI가 답을 쓰는 중",
@@ -12,10 +12,13 @@ const TEXT = {
     attach: "파일 첨부", removeFile: "첨부 빼기",
     attachConsent: "이 미리보기는 생성한 표본 데이터로 검증하는 화면입니다. 실데이터, 고객 문서, 개인정보가 든 파일은 올리지 마세요.\n\n표본 파일만 첨부합니다. 계속할까요?",
     attachLimit: `한 메시지에 ${MAX_FILES}개까지 첨부할 수 있습니다.`,
-    attachError: { type: "지원하지 않는 형식입니다. 이미지, PDF, 텍스트 파일(MD·TXT·CSV·JSON 등)을 올릴 수 있습니다.",
-      office: "Word·Excel·PowerPoint·한글 파일은 Claude가 그대로 읽지 않습니다. PDF나 CSV로 저장해 올려 주세요.",
+    attachError: { type: "지원하지 않는 형식입니다. 이미지, PDF, Word, 텍스트 파일(MD·TXT·CSV·JSON 등)을 올릴 수 있습니다.",
+      sheet: "Excel 파일은 Claude에서도 코드 실행을 켜야 받고, 코드로 분석합니다. 이 미리보기에는 코드 실행이 없으니 CSV로 저장해 올려 주세요.",
+      unsupported: "Claude가 받지 않는 형식입니다(PowerPoint·한글). PDF로 저장해 올려 주세요.",
+      legacy: "예전 Word 형식(.doc)입니다. .docx로 저장해 올려 주세요.",
       size: { image: "이미지는 3.75MB까지 첨부할 수 있습니다.", pdf: "PDF는 4.5MB까지 첨부할 수 있습니다.",
-        text: "텍스트 파일은 2MB까지 첨부할 수 있습니다." },
+        text: "텍스트 파일은 2MB까지 첨부할 수 있습니다.", docx: "Word 파일은 10MB까지 첨부할 수 있습니다." },
+      empty: "글자가 없는 문서입니다.", busy: "지금 읽는 파일이 많습니다. 잠시 뒤 다시 시도하세요.",
       failed: "파일을 읽지 못했습니다." },
     converting: "읽는 중",
     attachHint: "실데이터·개인정보가 든 파일은 올리지 마세요.",
@@ -33,10 +36,13 @@ const TEXT = {
     attach: "Attach a file", removeFile: "Remove attachment",
     attachConsent: "This preview is validated with generated sample data. Do not upload real data, customer documents or files with personal information.\n\nI am attaching sample files only. Continue?",
     attachLimit: `Up to ${MAX_FILES} files per message.`,
-    attachError: { type: "That format is not supported. Images, PDFs and text files (MD, TXT, CSV, JSON…) can be attached.",
-      office: "Claude does not read Word, Excel, PowerPoint or HWP files as they are. Save as PDF or CSV and attach that.",
+    attachError: { type: "That format is not supported. Images, PDFs, Word and text files (MD, TXT, CSV, JSON…) can be attached.",
+      sheet: "Claude takes Excel files only with code execution on, and analyses them with code. This preview has no code execution — save as CSV and attach that.",
+      unsupported: "Claude does not take this format (PowerPoint, HWP). Save as PDF and attach that.",
+      legacy: "This is the old Word format (.doc). Save as .docx and attach that.",
       size: { image: "Images can be up to 3.75MB.", pdf: "PDFs can be up to 4.5MB.",
-        text: "Text files can be up to 2MB." },
+        text: "Text files can be up to 2MB.", docx: "Word files can be up to 10MB." },
+      empty: "The document has no text.", busy: "Many files are being read. Try again shortly.",
       failed: "The file could not be read." },
     converting: "reading",
     attachHint: "Do not upload real data or personal information.",
@@ -221,16 +227,30 @@ async function addFiles(files) {
     } else {
       try {
         Object.assign(item, { status: "ready", value: await readAttachment(file, verdict) });
-      } catch {
-        Object.assign(item, { status: "error", error: t.attachError.failed });
+      } catch (err) {
+        const code = err?.message;
+        const msg = code === "size" ? t.attachError.size.docx
+          : typeof t.attachError[code] === "string" ? t.attachError[code] : t.attachError.failed;
+        Object.assign(item, { status: "error", error: msg });
       }
     }
     renderChips();
   }
 }
 
+/** A Word document's text, extracted by AI-PDS Web the way the Claude apps do. */
+async function docxAttachment(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(docxUrl(location.pathname), { method: "POST", body: form });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "failed");
+  return { name: file.name, kind: "text", text: body.text, size: file.size };
+}
+
 /** The file as the runtime passes it to Claude: text for text files, base64 for images and PDFs. */
 function readAttachment(file, verdict) {
+  if (verdict.kind === "docx") return docxAttachment(file);
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error);
