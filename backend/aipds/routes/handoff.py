@@ -199,23 +199,46 @@ async def get_handoff_package(pid: str):
     view = await package.view(app_module.s3_store_factory(pid), read=ws.runner.read_file,
                               paths=paths, running=package.jobs.running(pid))
     if view.files:
-        _fresh_fixed_files(pid, view.files, design=bool(await _design(pid, paths)))
+        skill_files = await _skill_files(pid, paths)
+        _fresh_fixed_files(pid, view.files, design=bool(await _design(pid, paths)),
+                           skill_dirs=_skill_dirs(skill_files))
+        # The tab shows what the zip will hold: the skill-form bundle's documents too. The
+        # skills' other files (scripts, data) are only in the zip — the tab renders Markdown.
+        view.files.update({path: data.decode("utf-8", "replace")
+                           for path, data in skill_files.items() if path.endswith(".md")})
     return view
 
 
-def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool) -> None:
+async def _skill_files(pid: str, paths: list[str]) -> dict[str, bytes]:
+    """The skill-form prototypes' bundle by its path in the zip (handoff/skill_bundle.py); empty for none."""
+    return await skill_bundle.archive_entries(
+        app_module.s3_store_factory(pid), sorted(discover_prototypes(paths)), app_module._proto_root(),
+        pid, app_module.project_language(pid))
+
+
+def _skill_dirs(skill_files: dict[str, bytes]) -> list[str]:
+    """The bundle folders (skill_bundle.folders) read back from the bundle: each holds one `mcp-spec.md`."""
+    return sorted(path[:-len("mcp-spec.md")] for path in skill_files
+                  if path == "mcp-spec.md" or path.endswith("/mcp-spec.md"))
+
+
+def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
+                       skill_dirs: list[str] | None = None) -> None:
     """Rewrites the start prompt, the project rules and the README from what the zip holds now. What is stored is
     the text at build time, so this keeps them consistent with the downloaded zip — the
     folder name in the start prompt (even for packages built before the naming rule changed)
-    and, in the README, whether there is a `design/` folder to point at. All are fixed text,
+    and, in the README, whether there is a `design/` folder to point at. `skill_dirs` is where
+    skill-form bundles sit, so all three point at them (empty: none). All are fixed text,
     with no model."""
     language = app_module.project_language(pid)
+    folder = package.archive_folder(pid)
+    skill_dirs = skill_dirs or []
     if package.START_PROMPT in files:
-        files[package.START_PROMPT] = package.start_prompt(language, package.archive_folder(pid))
+        files[package.START_PROMPT] = package.start_prompt(language, folder, skill_dirs)
         # The start prompt asks for the project rules, so a package built before they existed gets them too.
-        files[package.PROJECT_RULES] = package.project_rules(language, package.archive_folder(pid))
+        files[package.PROJECT_RULES] = package.project_rules(language, folder, skill_dirs)
     if package.README in files:
-        files[package.README] = package.readme(language, design=design)
+        files[package.README] = package.readme(language, design=design, skill_dirs=skill_dirs)
 
 
 async def _design(pid: str, paths: list[str]) -> dict[str, bytes]:
@@ -266,14 +289,9 @@ async def download_handoff_package(pid: str):
     ws = await ensure_workspace(pid)
     built = await package.read_package(s3, manifest)
     design = await _design(pid, paths)
-    _fresh_fixed_files(pid, built, design=bool(design))
     # Skill-form prototypes add their bundle (handoff/skill_bundle.py); none adds nothing.
-    skill_files = await skill_bundle.archive_entries(
-        s3, sorted(discover_prototypes(paths)), app_module._proto_root(), pid,
-        app_module.project_language(pid))
-    if skill_files and package.README in built:
-        built[package.README] += skill_bundle.readme_note(app_module.project_language(pid),
-                                                          single="mcp-spec.md" in skill_files)
+    skill_files = await _skill_files(pid, paths)
+    _fresh_fixed_files(pid, built, design=bool(design), skill_dirs=_skill_dirs(skill_files))
     raw = package.archive_originals(
         await package.read_sources(ws.runner.read_file, package.archive_candidates(paths)))
     uploads = await s3.list(_UPLOADS)

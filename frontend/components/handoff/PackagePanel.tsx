@@ -13,6 +13,25 @@ import { useT } from "@/lib/i18n/provider";
 /** Order of the file list. Same as the reading order (see README). */
 const ORDER = ["README.md", "start-prompt.md", "project-rules.md", "vision.md", "decisions.md"];
 
+/** A skill-form prototype's bundle documents (server handoff/skill_bundle.py), at the root or under `<prototype>/`. */
+const BUNDLE = /^(.*?)(mcp-spec\.md|record-rules\.md|fidelity\.md|skill\/.+)$/;
+const BUNDLE_ORDER = ["mcp-spec.md", "record-rules.md", "fidelity.md"];
+
+/** The package's own files in reading order, then each skill-form bundle by folder: its documents, then its skills. */
+export function fileOrder(files: Record<string, string>): string[] {
+  const rest = Object.keys(files).filter((n) => !ORDER.includes(n) && BUNDLE.test(n));
+  const key = (n: string) => {
+    const [, folder, tail] = BUNDLE.exec(n)!;
+    const rank = BUNDLE_ORDER.indexOf(tail);
+    return [folder, rank < 0 ? BUNDLE_ORDER.length : rank, n] as const;
+  };
+  rest.sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    return x[0].localeCompare(y[0]) || x[1] - y[1] || x[2].localeCompare(y[2]);
+  });
+  return [...ORDER.filter((n) => n in files), ...rest];
+}
+
 /** AI-DLC versions `start-prompt.md` has a section for, newest first (server package.start_prompt). */
 export const AIDLC_VERSIONS = ["v2", "v1"] as const;
 export type AidlcVersion = (typeof AIDLC_VERSIONS)[number];
@@ -51,7 +70,7 @@ export function PackagePanel({
 }) {
   const t = useT();
   const m = pkg.manifest;
-  const names = ORDER.filter((n) => n in pkg.files);
+  const names = fileOrder(pkg.files);
   const [selected, setSelected] = useState("vision.md");
   const [copied, setCopied] = useState(false);
   const [version, setVersion] = useState<AidlcVersion>("v2");
@@ -189,7 +208,7 @@ export function PackagePanel({
             {names.map((n) => (
               <li key={n}>
                 <button type="button" onClick={() => setSelected(n)} aria-current={n === current ? "page" : undefined}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[13px] ${
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[13px] break-all ${
                           n === current ? "bg-violet-50 text-violet-700 font-semibold" : "text-slate-700 hover:bg-slate-100"}`}>
                   {n}
                 </button>

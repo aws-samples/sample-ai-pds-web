@@ -65,3 +65,16 @@ def test_fidelity_has_the_fixed_lines_and_one_per_target_tool():
     assert "같은 하네스라" in text and "ChatGPT: skill을 읽는 방식이 달라 근사치" in text
     assert "Kiro" not in text
     assert "대상 AI 도구를 정하지 않았습니다" in skill_bundle.fidelity([], "ko")
+
+
+def test_one_bundle_sits_at_the_root_and_several_get_a_folder_each():
+    assert skill_bundle.folders({}) == []
+    assert skill_bundle.folders({"a": None}) == [""]
+    assert skill_bundle.folders({"a": None, "b": None}) == ["a/", "b/"]
+
+
+def test_the_claude_line_does_not_say_to_ship_the_skills_as_is():
+    """Upstream, a prototype is not production code; the project rules route the skills through Requirements Analysis."""
+    for language in ("ko", "en"):
+        text = skill_bundle.fidelity(["claude"], language)
+        assert "그대로 넣고" not in text and "Put the skill folder in as is" not in text

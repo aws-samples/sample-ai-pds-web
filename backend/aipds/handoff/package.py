@@ -1369,13 +1369,48 @@ _START_PROMPT = {
 }
 
 
-def start_prompt(language: str, folder: str) -> str:
+#: What the requests add when a prototype was validated as an AI tool (handoff/skill_bundle.py). `{sk}` is where its files
+#: are: `./{root}/` for one prototype, `./{root}/<folder>/` for several (`{list}` names the folders). Inside the request,
+#: not a note beside it: the copy button takes only the code block, and AI-DLC reads only what was pasted. The wording
+#: follows the upstream rule that a prototype is not production code (prototype-validation.md): the skills are validated
+#: instructions and criteria that Requirements Analysis reads, not something to ship as is.
+_START_SKILL = {
+    "ko": (" 프로토타입 중 앱이 아니라 AI 도구 형태(skill과 연결할 도구)로 검증한 것이 있습니다{list}. 검증한 skill은 "
+           "{sk}skill/, 연결할 도구는 {sk}mcp-spec.md, 기록 규칙은 {sk}record-rules.md(있는 경우), 검증 환경과 "
+           "실제 도구의 차이는 {sk}fidelity.md에 있으니 요구사항 분석에서 함께 읽어 주세요. mcp-spec.md에서 "
+           "비워 둔 접속 대상과 권한은 추측으로 채우지 말고 먼저 질문해 주세요."),
+    "en": (" Some prototypes were validated as an AI tool (skills and the tools they connect to) rather than an "
+           "app{list}. The validated skills are in {sk}skill/, the tools to connect in {sk}mcp-spec.md, the "
+           "recording rules in {sk}record-rules.md (where there is one) and how validation differs from the "
+           "real tools in {sk}fidelity.md; read them in Requirements Analysis too. Do not guess the targets and "
+           "permissions left blank in mcp-spec.md; ask first."),
+}
+_SKILL_LIST = {"ko": " (프로토타입별 폴더 <폴더>: {names})", "en": " (a folder per prototype, <folder>: {names})"}
+
+
+def _skill_parts(language: str, folder: str, skill_dirs: Sequence[str]) -> tuple[str, str]:
+    """(`{sk}`, the folder names) for the skill texts: (`./{root}/`, "") for one bundle at the root,
+    (`./{root}/<folder>/`, "`a`, `b`") for several, ("", "") for a project without skill-form prototypes."""
+    if not skill_dirs:
+        return "", ""
+    if list(skill_dirs) == [""]:
+        return f"./{folder}/", ""
+    word = "폴더" if language not in _SKILL_LIST or language == "ko" else "folder"
+    return f"./{folder}/<{word}>/", ", ".join(f"`{d.rstrip('/')}`" for d in skill_dirs)
+
+
+def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = ()) -> str:
     """Contents of `start-prompt.md`: a `## AI-DLC v2` section, then `## AI-DLC v1` (`AIDLC_V1`). The first code block of
-    each is its default request — the screen's copy button picks it up by that heading. `folder` is `archive_folder(pid)`.
+    each is its default request — the screen's copy button picks it up by that heading. `folder` is `archive_folder(pid)`;
+    `skill_dirs` is where skill-form bundles sit (skill_bundle.folders), empty for none — then the text is what it was.
     It does not name `design/`: which brand standard to follow is the team's to set in its technical environment document
     (`_README_DESIGN`)."""
     t = {k: v.replace("{root}", folder).replace("{plan}", AIDLC_PLAN).replace("{v1}", AIDLC_V1)
          for k, v in _START_PROMPT.get(language, _START_PROMPT["ko"]).items()}
+    sk, names = _skill_parts(language, folder, skill_dirs)
+    if sk:
+        listed = _SKILL_LIST.get(language, _SKILL_LIST["ko"]).replace("{names}", names) if names else ""
+        t["rest"] += _START_SKILL.get(language, _START_SKILL["ko"]).replace("{sk}", sk).replace("{list}", listed)
     return (f"{t['title']}\n\n{t['lead']}\n\n"
             f"## AI-DLC v2\n\n```text\n/aidlc {AIDLC_PLAN} {t['first']} {t['rules']} {t['rest']}\n```\n\n"
             f"{t['plan_note']}\n\n{t['rules_note']}\n\n{t['codex']}\n\n{t['tech_note']}\n\n"
@@ -1442,9 +1477,50 @@ ALWAYS settle how a value marked "(estimated)" or "(assumed)" will be measured b
 }
 
 
-def project_rules(language: str, folder: str) -> str:
-    """Contents of `project-rules.md`. `folder` is `archive_folder(pid)`, as for `start_prompt`."""
-    return _PROJECT_RULES.get(language, _PROJECT_RULES["ko"]).replace("{root}", folder)
+#: The rule lines a skill-form prototype adds, at the end of each heading (`{sk}` as in `_START_SKILL`). They settle what
+#: the package's own rules would leave unclear for an AI tool: connecting the tools in mcp-spec.md is an integration the
+#: requirements ask for (not one "nobody asked for"), and the skills are validated material for Requirements Analysis,
+#: not a release — the upstream rule that a prototype is not production code (prototype-validation.md). Without
+#: technology words, like the rest of the file.
+_PROJECT_RULES_SKILL = {
+    "ko": {
+        "forbidden": [
+            "NEVER {sk}skill/을 요구사항 분석 없이 그대로 배포하지 않는다. 검증한 지침과 기준을 담은 자료이며, {sk}fidelity.md에 적힌 검증 환경과의 차이는 대상 AI 도구에서 다시 확인한다. (handoff)",
+            "NEVER {sk}mcp-spec.md에서 비워 둔 접속 대상·인증·권한을 추측으로 채우지 않는다. 개발팀이 정하고, 정할 수 없으면 PM에게 묻는다. (handoff)",
+        ],
+        "mandated": [
+            "ALWAYS AI 도구 형태로 검증한 기능은 {sk}skill/의 지침·기준과 {sk}mcp-spec.md의 도구를 요구사항의 근거로 삼는다. mcp-spec.md의 도구를 실제 시스템에 잇는 일은 요구사항이 요청한 외부 연동이다. (handoff)",
+            "ALWAYS {sk}record-rules.md가 있으면 \"(입력에 없음 — 정해야 함)\"인 항목은 설계에 들어가기 전에 PM에게 묻는다. (handoff)",
+        ],
+    },
+    "en": {
+        "forbidden": [
+            "NEVER ship {sk}skill/ as is without Requirements Analysis. It holds the validated instructions and criteria; check the differences from validation listed in {sk}fidelity.md again in the target AI tool. (handoff)",
+            "NEVER guess the targets, authentication and permissions left blank in {sk}mcp-spec.md; the team sets them, and asks the PM when it cannot. (handoff)",
+        ],
+        "mandated": [
+            "ALWAYS base the requirements of a feature validated as an AI tool on the instructions and criteria in {sk}skill/ and the tools in {sk}mcp-spec.md; connecting those tools to the real system is an integration the requirements ask for. (handoff)",
+            "ALWAYS ask the PM, before any design, about every item marked \"(not in the input — to be decided)\" in {sk}record-rules.md, where there is one. (handoff)",
+        ],
+    },
+}
+
+
+def project_rules(language: str, folder: str, skill_dirs: Sequence[str] = ()) -> str:
+    """Contents of `project-rules.md`. `folder` is `archive_folder(pid)` and `skill_dirs` as for `start_prompt`."""
+    text = _PROJECT_RULES.get(language, _PROJECT_RULES["ko"]).replace("{root}", folder)
+    sk, names = _skill_parts(language, folder, skill_dirs)
+    if not sk:
+        return text
+    extra = _PROJECT_RULES_SKILL.get(language, _PROJECT_RULES_SKILL["ko"])
+    # Every line goes into memory/project.md on its own, so the folder names ride on the first one that uses `<folder>`.
+    listed = _SKILL_LIST.get(language, _SKILL_LIST["ko"]).replace("{names}", names) if names else ""
+    forbidden = [l.replace("{sk}", sk) for l in extra["forbidden"]]
+    forbidden[0] = forbidden[0].replace(" (handoff)", listed + " (handoff)")
+    mandated = [l.replace("{sk}", sk) for l in extra["mandated"]]
+    head, rest = text.split("## Mandated\n", 1)
+    return (head.rstrip("\n") + "\n" + "".join(l + "\n" for l in forbidden) + "\n## Mandated\n"
+            + rest.rstrip("\n") + "\n" + "".join(l + "\n" for l in mandated))
 
 
 #: The README line for `design/`, there only when a prototype was branded — a line pointing at nothing would send the team
@@ -1476,9 +1552,44 @@ def design_archive(by_prototype: dict[str, dict[str, bytes]]) -> dict[str, bytes
     return {f"{DESIGN_DIR}{pid}/{name}": data for pid, files in branded.items() for name, data in files.items()}
 
 
-def readme(language: str, *, design: bool = False) -> str:
+#: The README section for skill-form prototypes (handoff/skill_bundle.py), there only when one exists. It squares the
+#: package's rule that a prototype is reference, not a starting point, with a bundle whose skills are what validation
+#: confirmed: they are material for Requirements Analysis, not a release.
+_README_SKILL = {
+    "ko": ("\n## AI 도구 형태로 검증한 프로토타입\n\n"
+           "앱이 아니라 skill과 모의 도구 연결로 검증한 프로토타입이 있습니다. 그 파일은 {where} 있습니다.\n\n"
+           "- `skill/` — 검증한 skill. 지침과 판단 기준이 검증된 모양 그대로 들어 있습니다. 요구사항 분석의 근거 자료이며,\n"
+           "  분석 없이 그대로 배포하지 않습니다.\n"
+           "- `mcp-spec.md` — 실제 시스템에 연결할 도구의 이름, 읽기/쓰기, 입력. 접속 대상과 권한은 개발팀이 채웁니다.\n"
+           "- `record-rules.md` — (기존 시스템에 남기는 경우만) 무엇을 어디에, 누구 이름으로, 어떤 기준 버전으로 남기는지.\n"
+           "- `fidelity.md` — 검증 환경과 실제 AI 도구의 차이. 대상 도구에서 다시 확인할 것입니다.\n\n"
+           "`start-prompt.md`의 요청과 `project-rules.md`가 이 파일들을 함께 읽게 합니다.\n"),
+    "en": ("\n## Prototypes validated as an AI tool\n\n"
+           "Some prototypes were validated as skills with mock tool connections rather than an app. Their files are "
+           "{where}.\n\n"
+           "- `skill/` — the validated skills: instructions and criteria in the shape validation confirmed. Material for\n"
+           "  Requirements Analysis, not something to ship as is.\n"
+           "- `mcp-spec.md` — the tools to connect to the real system: name, read or write, input. The team fills in where\n"
+           "  to connect and with which permissions.\n"
+           "- `record-rules.md` — (for an existing system only) what is recorded where, under whose name and with which\n"
+           "  criteria version.\n"
+           "- `fidelity.md` — how validation differs from the real AI tools: what to check again in the target tool.\n\n"
+           "The requests in `start-prompt.md` and `project-rules.md` have these files read too.\n"),
+}
+
+
+def readme(language: str, *, design: bool = False, skill_dirs: Sequence[str] = ()) -> str:
     text = _README.get(language, _README["ko"])
-    return text.replace("{design}", _README_DESIGN.get(language, _README_DESIGN["ko"]) if design else "")
+    text = text.replace("{design}", _README_DESIGN.get(language, _README_DESIGN["ko"]) if design else "")
+    if not skill_dirs:
+        return text
+    ko = language not in _README_SKILL or language == "ko"
+    if list(skill_dirs) == [""]:
+        where = "패키지 루트에" if ko else "at the package root"
+    else:
+        names = ", ".join(f"`{d}`" for d in skill_dirs)
+        where = f"프로토타입별 폴더({names})에" if ko else f"in a folder per prototype ({names})"
+    return text + _README_SKILL["ko" if ko else "en"].replace("{where}", where)
 
 
 # ---- Generation and retrieval ----

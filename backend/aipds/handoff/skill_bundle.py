@@ -74,7 +74,7 @@ _T = {
         "fid_tools": "## 대상 AI 도구별",
         "fid_none": "PM이 대상 AI 도구를 정하지 않았습니다.",
         "tools": {
-            "claude": "Claude (Claude Code, Claude 데스크톱, claude.ai): 같은 하네스라 skill 호출 판단까지 거의 같습니다. skill 폴더를 그대로 넣고 MCP 서버를 연결합니다.",
+            "claude": "Claude (Claude Code, Claude 데스크톱, claude.ai): 같은 하네스라 skill 호출 판단까지 거의 같습니다. skill 폴더 형식이 같아 옮길 필요가 없고, MCP 서버를 연결합니다.",
             "chatgpt": "ChatGPT: skill을 읽는 방식이 달라 근사치입니다. SKILL.md와 reference를 지침·지식으로 옮기고, MCP 연결을 지원하는 방식으로 도구를 붙입니다. skill이 불리는 판단은 다시 확인해야 합니다.",
             "kiro": "Kiro: skill을 읽는 방식이 달라 근사치입니다. SKILL.md를 steering 문서로 옮기고 MCP 서버를 연결합니다. 불리는 시점은 다시 확인해야 합니다.",
             "amazon-quick": "Amazon Quick: skill을 읽는 방식이 달라 근사치입니다. 지침과 기준표를 그 도구의 형식으로 옮기고 MCP 연결 방식을 확인해야 합니다.",
@@ -114,7 +114,7 @@ _T = {
         "fid_tools": "## By target AI tool",
         "fid_none": "The PM named no target AI tool.",
         "tools": {
-            "claude": "Claude (Claude Code, Claude desktop, claude.ai): the same harness, so even the decision to invoke a skill is almost the same. Put the skill folder in as is and connect the MCP server.",
+            "claude": "Claude (Claude Code, Claude desktop, claude.ai): the same harness, so even the decision to invoke a skill is almost the same. The skill folder format is the same, so nothing needs converting; connect the MCP server.",
             "chatgpt": "ChatGPT: reads skills differently, so this is an approximation. Move SKILL.md and the references into instructions and knowledge, and attach the tools through its MCP support. Check again when the skill is used.",
             "kiro": "Kiro: reads skills differently, so this is an approximation. Move SKILL.md into a steering document and connect the MCP server. Check again when it is applied.",
             "amazon-quick": "Amazon Quick: reads skills differently, so this is an approximation. Move the instructions and criteria tables into its format and check how it connects MCP.",
@@ -236,38 +236,31 @@ async def bundle(s3, slug: str, build_dir: Path, decision: solution_form.Solutio
     return out
 
 
+async def skill_forms(s3, slugs: list[str]) -> dict[str, tuple[str, solution_form.SolutionForm]]:
+    """Spec slug → (the id that stands for it, its decision) for the specs decided as a skill form.
+    Each spec is represented by its adopted variant (proto/variants.py); the base itself when
+    there are no variants or none was adopted. Reads only the decisions, not the sources."""
+    from aipds.proto import variants
+    chosen = {slug: await variants.adopted_of(s3, slug) for slug in slugs}
+    decided = await solution_form.load_many(s3, list(chosen.values()))
+    return {slug: (vid, decided[vid]) for slug, vid in sorted(chosen.items())
+            if vid in decided and decided[vid].form in solution_form.SKILL_FORMS}
+
+
+def folders(skill: dict) -> list[str]:
+    """Zip-relative folder of each skill-form bundle: the package root ("") for one prototype,
+    `<slug>/` each for several. Empty for none. The start prompt, project rules and README point
+    at these (handoff/package.py)."""
+    return [""] if len(skill) == 1 else [f"{slug}/" for slug in skill]
+
+
 async def archive_entries(s3, slugs: list[str], proto_root: Path, pid: str,
                           language: str) -> dict[str, bytes]:
     """Zip-relative path → bytes for every skill-form prototype of the project. One prototype puts
     its files at the package root; several put each under its own folder. Empty for none."""
-    from aipds.proto import variants
-    # Each spec is represented by its adopted variant (proto/variants.py); the base itself when
-    # there are no variants or none was adopted.
-    chosen = {slug: await variants.adopted_of(s3, slug) for slug in slugs}
-    decided = await solution_form.load_many(s3, list(chosen.values()))
-    skill = {slug: (vid, decided[vid]) for slug, vid in sorted(chosen.items())
-             if vid in decided and decided[vid].form in solution_form.SKILL_FORMS}
-    if not skill:
-        return {}
+    skill = await skill_forms(s3, slugs)
     out: dict[str, bytes] = {}
-    single = len(skill) == 1
-    for slug, (vid, decision) in skill.items():
+    for (slug, (vid, decision)), prefix in zip(skill.items(), folders(skill)):
         files = await bundle(s3, vid, proto_root / pid / vid, decision, language)
-        prefix = "" if single else f"{slug}/"
         out.update({prefix + rel: data for rel, data in files.items()})
     return out
-
-
-def readme_note(language: str, *, single: bool) -> str:
-    if language == "en":
-        where = "at the root" if single else "in a folder per prototype"
-        return ("\n\nSkill-form prototypes were validated as skills plus a mock MCP rather than an "
-                f"app. Their files are {where}: `skill/` (the skills as validated), `mcp-spec.md` "
-                "(the tools to connect for real), `record-rules.md` (what is recorded where, for "
-                "an existing system) and `fidelity.md` (how validation differs from the real "
-                "tools).\n")
-    where = "패키지 루트에" if single else "프로토타입별 폴더에"
-    return ("\n\nskill 형태 프로토타입은 앱이 아니라 skill + 모의 MCP로 검증했습니다. 그 파일은 "
-            f"{where} 있습니다: `skill/`(검증한 skill), `mcp-spec.md`(실제로 연결할 도구), "
-            "`record-rules.md`(기존 시스템에 무엇을 어디에 남기는지), `fidelity.md`(검증 환경과 "
-            "실제 도구의 차이).\n")

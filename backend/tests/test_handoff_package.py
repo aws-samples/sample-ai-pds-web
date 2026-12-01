@@ -848,6 +848,40 @@ def test_route_generates_views_and_downloads(env):
     assert "design/" not in zf.read("pkg-b-handoff/README.md").decode() and "design/" not in prompt
 
 
+def test_a_skill_form_bundle_shows_in_the_tab_and_the_fixed_files_point_at_it(env, monkeypatch):
+    """The tab showed only the package's own files, so the PM could not see the bundle before downloading. Its documents
+    are listed now, and the start prompt, project rules and README on screen and in the zip name its files."""
+    from aipds.handoff import skill_bundle
+    client, s3, _ = env
+    _seed(client, "pkg-skill", {p: f"# {p}\n" for p in B})
+    bundle = {"skill/triage/SKILL.md": b"# triage\n", "skill/triage/scripts/score.py": b"print(1)\n",
+              "mcp-spec.md": b"# spec\n", "fidelity.md": b"# fidelity\n"}
+
+    async def fake(*args, **kwargs):
+        return bundle
+    monkeypatch.setattr(skill_bundle, "archive_entries", fake)
+    client.post("/projects/pkg-skill/handoff/package")
+    files = _wait_settled(client, "pkg-skill")["files"]
+    assert files["mcp-spec.md"] == "# spec\n" and files["skill/triage/SKILL.md"] == "# triage\n"
+    assert "skill/triage/scripts/score.py" not in files   # the tab renders Markdown; the script is in the zip
+    assert "./pkg-skill-handoff/skill/" in files["start-prompt.md"]
+    assert "./pkg-skill-handoff/mcp-spec.md" in files["project-rules.md"]
+    assert "`mcp-spec.md`" in files["README.md"] and files["README.md"].count("## AI 도구 형태") == 1
+
+    zf = zipfile.ZipFile(io.BytesIO(client.get("/projects/pkg-skill/handoff/package/archive").content))
+    root = "pkg-skill-handoff/"
+    assert zf.read(root + "skill/triage/scripts/score.py") == b"print(1)\n"
+    for name in ("start-prompt.md", "project-rules.md", "README.md"):
+        assert zf.read(root + name).decode() == files[name]
+
+
+def test_the_bundle_folders_are_read_back_from_the_bundle():
+    from aipds.routes import handoff as handoff_route
+    assert handoff_route._skill_dirs({}) == []
+    assert handoff_route._skill_dirs({"mcp-spec.md": b"", "skill/a/SKILL.md": b""}) == [""]
+    assert handoff_route._skill_dirs({"b/mcp-spec.md": b"", "a/mcp-spec.md": b"", "a/skill/x.md": b""}) == ["a/", "b/"]
+
+
 def test_the_brand_guide_a_prototype_applied_goes_into_the_zip_as_reference(env, tmp_path):
     """The brand reached the prototype only through its build workspace (proto/design_sync), and the zip carried no prototype
     source. The guide goes in as reference for the team's technical environment document; the theme file does not."""
@@ -994,6 +1028,42 @@ def test_the_project_rules_carry_the_package_rules_in_the_rule_shape():
         assert "/aidlc --resume" in v2
     assert "누가 언제 확인했는지와 함께" in package.project_rules("ko", "x")
     assert "who confirmed it and when" in package.project_rules("en", "x")
+
+
+def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
+    """The bundle sat in the zip with only a README line: the pasted request and the rule files named none of it, and the
+    package's own rule against integrations nobody asked for read against connecting the validated tools. The skills are
+    validated material for Requirements Analysis, not a release — upstream, a prototype is not production code."""
+    for language in ("ko", "en"):
+        plain_prompt, plain_rules = package.start_prompt(language, "x-handoff"), package.project_rules(language, "x-handoff")
+        assert "skill/" not in plain_prompt + plain_rules and "mcp-spec.md" not in plain_prompt + plain_rules
+        assert "mcp-spec.md" not in package.readme(language)
+
+        prompt = package.start_prompt(language, "x-handoff", [""])
+        requests = re.findall(r"```text\n(.+?)\n```", prompt, re.DOTALL)
+        assert len(requests) == 4
+        assert all("./x-handoff/skill/" in r and "./x-handoff/mcp-spec.md" in r and "./x-handoff/fidelity.md" in r
+                   and "./x-handoff/record-rules.md" in r for r in requests)
+
+        rules = package.project_rules(language, "x-handoff", [""])
+        forbidden = rules.split("## Forbidden\n")[1].split("## Mandated")[0]
+        mandated = rules.split("## Mandated\n")[1]
+        lines = [l for l in (forbidden + mandated).splitlines() if l.strip()]
+        assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in lines)
+        assert forbidden.count("NEVER ") == 6 and "./x-handoff/skill/" in forbidden
+        assert "./x-handoff/mcp-spec.md" in mandated and "./x-handoff/record-rules.md" in mandated
+        assert plain_rules.split("## Mandated\n")[1].strip() in mandated
+        assert not [f for f in package.lint(rules, language=language) if f.kind == "tech"]
+
+        readme = package.readme(language, skill_dirs=[""])
+        assert "`mcp-spec.md`" in readme and "`fidelity.md`" in readme and "`skill/`" in readme
+
+    # Several prototypes: a folder each, named where the rule lines can see it (each line is copied on its own).
+    rules = package.project_rules("ko", "x-handoff", ["a/", "b/"])
+    assert "./x-handoff/<폴더>/skill/" in rules
+    assert len([l for l in rules.splitlines() if "`a`, `b`" in l and l.startswith("NEVER ")]) == 1
+    assert "`a`, `b`" in package.start_prompt("en", "x-handoff", ["a/", "b/"])
+    assert "`a/`, `b/`" in package.readme("ko", skill_dirs=["a/", "b/"])
 
 
 def test_the_team_technical_document_lives_in_the_package_folder_and_survives_a_new_version():
@@ -1518,7 +1588,9 @@ def test_a_skill_form_prototype_ships_its_bundle(env, tmp_path):
     assert "## `add_memo` (쓰기)" in files[root + "mcp-spec.md"].decode()
     assert "`location`" in files[root + "record-rules.md"].decode()
     assert "같은 하네스라" in files[root + "fidelity.md"].decode()
-    assert "skill + 모의 MCP로 검증했습니다" in files[root + "README.md"].decode()
+    assert "## AI 도구 형태로 검증한 프로토타입" in files[root + "README.md"].decode()
+    assert "./pkg-skill-handoff/record-rules.md" in files[root + "start-prompt.md"].decode()
+    assert "./pkg-skill-handoff/skill/" in files[root + "project-rules.md"].decode()
     # Still no prototype source beyond the skills, and no runtime state.
     assert not any(".runtime-home" in n or "/prototype/" in n for n in files)
 
