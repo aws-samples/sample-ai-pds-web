@@ -212,3 +212,58 @@ def fetch_denial(url: str | None,
     if host in user_hosts:
         return None
     return host
+
+
+# ---- skill forms (proto/skill_runtime.py) ----
+#
+# In a skill form, `prototype/` holds the shared preview template next to what the build agent
+# writes. The template carries the tool policy outside validation users are protected by, so the
+# agent may not write it nor change the dependencies it pins. Hosting overwrites the template on
+# every start anyway (that is the seal); these checks keep a build from relying on a change that
+# would silently vanish, and say why at the moment it is tried.
+
+#: `prototype/` entries owned by the template (proto/skill_runtime.PROTECTED), plus the Next.js
+#: config an app habit might add.
+TEMPLATE_ENTRIES = frozenset({"runtime", "package.json", "package-lock.json", ".gitignore",
+                              "next.config.js", "next.config.mjs", "next.config.ts"})
+
+
+def template_write_denial(path: str | None, workspace: str) -> str | None:
+    """The path if it is a template file under `prototype/`, otherwise None."""
+    if not path or not isinstance(path, str):
+        return None
+    p = PurePosixPath(path)
+    if p.is_absolute():
+        if not p.is_relative_to(workspace):
+            return None
+        p = p.relative_to(workspace)
+    parts = [x for x in p.parts if x not in ("", ".")]
+    if len(parts) >= 2 and parts[0] == "prototype" and parts[1] in TEMPLATE_ENTRIES:
+        return path
+    return None
+
+
+#: Adding, removing or upgrading packages. A bare `npm install` / `npm ci` (installing what the
+#: template pins) stays allowed: the agent may want to run the mock server with tsx to check it.
+_NPM_CHANGE = re.compile(
+    r"\b(?:npm|pnpm|yarn|bun)\s+(?:install|i)(?:\s+-{1,2}[\w=-]+)*\s+(?!-)[^\s;|&]+"
+    r"|\b(?:npm|pnpm|yarn|bun)\s+(?:add|uninstall|remove|rm|un|update|up|upgrade)\b")
+
+#: Shell writes aimed at template files: redirection, tee, cp/mv/rm/ln/touch/chmod, sed -i.
+_TEMPLATE_SHELL_WRITE = re.compile(
+    r"(?:>>?|\btee\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\btouch\b|\bchmod\b|\bsed\s+-i)"
+    r"[^;|&]*?(?:(?<![\w/-])|prototype/)"
+    r"(?:runtime(?:/|\b)|package(?:-lock)?\.json\b|\.gitignore\b|next\.config\.)")
+
+
+def skill_bash_denial(command: str | None) -> str | None:
+    """For skill forms, on top of `bash_denial`: the fragment that changes dependencies or writes
+    template files; otherwise None. Same pass-on-unknown rule as `bash_denial`."""
+    if not command or not isinstance(command, str):
+        return None
+    scrubbed = _QUOTED.sub(" ", command)
+    for pattern in (_NPM_CHANGE, _TEMPLATE_SHELL_WRITE):
+        match = pattern.search(scrubbed)
+        if match:
+            return match.group(0).strip()
+    return None

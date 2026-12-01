@@ -157,9 +157,28 @@ def has_build_output(build_dir: Path) -> bool:
     """
     proto_dir = build_dir / "prototype"
     try:
-        return proto_dir.is_dir() and any(proto_dir.iterdir())
+        if not proto_dir.is_dir():
+            return False
+        if not (proto_dir / "runtime" / "VERSION").is_file():
+            return any(proto_dir.iterdir())
+        # A skill-form tree (proto/skill_runtime.py): the web clones the template before the first
+        # build, so the template alone is not output. Output is what the build agent writes.
+        for child in proto_dir.iterdir():
+            if child.name in _SKILL_TEMPLATE_ONLY:
+                continue
+            if child.name in ("skills", "mcp") and child.is_dir():
+                if any(p.is_file() for p in child.rglob("*")):
+                    return True
+                continue
+            return True
+        return False
     except OSError:
         return False
+
+
+#: Entries of a skill-form `prototype/` that the web or the running preview put there.
+_SKILL_TEMPLATE_ONLY = frozenset({"runtime", "package.json", "package-lock.json", ".gitignore",
+                                  "node_modules", ".runtime-home"})
 
 
 #: Content hash of `prototype/` (`output_digest`) at the last accepted completion claim.

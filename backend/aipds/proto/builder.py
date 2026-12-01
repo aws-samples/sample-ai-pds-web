@@ -36,7 +36,9 @@ from aipds.models import AgentEvent
 from aipds.proto import prompts
 from aipds.proto.store import completion_pending
 from aipds.proto.build_guard import (FETCH_HOSTS, WRITE_TOOLS, bash_denial, fetch_denial,
-                                     settings_write_denial)
+                                     settings_write_denial, skill_bash_denial,
+                                     template_write_denial)
+from aipds.proto.solution_form import SKILL_FORMS
 from aipds.token_usage import UsageRecorder
 from aipds.tool_trace import tool_detail
 from aipds.transcript_restore import MirrorOnlyStore
@@ -222,7 +224,12 @@ def _default_client_factory(builder: "PrototypeBuilder") -> Callable[[], Any]:
             # the CLAUDE.md conventions (the "프로세스·포트" (processes/ports)
             # section of proto-config/CLAUDE.md). Real isolation means running
             # the build agent as a separate user, which is a separate matter.
-            skills=["shadcn-design", "antd-design"],
+            #
+            # A skill-form build (proto/solution_form.py) gets only the skill-prototype skill:
+            # it builds no screen, so the design skills would only compete with it. App builds
+            # keep exactly the list they had.
+            skills=(["skill-prototype"] if builder._form in SKILL_FORMS
+                    else ["shadcn-design", "antd-design"]),
             # Custom tool for declaring the build complete. Same shape as
             # Discovery (claude_driver.py:423-439). Entries in allowed_tools
             # must be "mcp__<server key>__<tool name>" -- the SDK builds that
@@ -351,6 +358,9 @@ class PrototypeBuilder:
         # model reads (proto/prompts.py).
         self._language = language
         self._permission_mode = _validate_permission_mode(permission_mode)
+        #: The deliverable form (proto/solution_form.py), set by the session before connecting.
+        #: "app" keeps every app-build behaviour as it was.
+        self._form = "app"
         self._factory = client_factory or _default_client_factory(self)
         self._client: Any = None
         # A plain list, not collections.deque: tests assert `_queue == []`
@@ -634,6 +644,11 @@ class PrototypeBuilder:
     # Conclusion: the Discovery ruling does transfer, but for a reason that had
     # to be re-checked -- this tab's reducers are dedupe-by-path or append-only
     # cosmetic, and the one non-idempotent kind is dropped at its death points.
+    def set_form(self, form: str) -> None:
+        """Called by the session right after construction, before the client connects — the
+        skill list and the template guards are read at connect and on every tool call."""
+        self._form = form
+
     async def _on_pre_tool_use(self, input_data, tool_use_id, context) -> dict:
         """The build agent's gate for Bash, settings files, and WebFetch. Decisions live in proto/build_guard.py.
 
@@ -647,15 +662,24 @@ class PrototypeBuilder:
         """
         name = input_data.get("tool_name", "")
         tool_input = input_data.get("tool_input") or {}
+        skill_form = self._form in SKILL_FORMS
         if name == "Bash":
             offender = bash_denial(tool_input.get("command"))
             reason = (None if offender is None
                       else prompts.unsafe_command_refused(self._language, offender))
+            if reason is None and skill_form:
+                offender = skill_bash_denial(tool_input.get("command"))
+                reason = (None if offender is None
+                          else prompts.dependency_change_refused(self._language, offender))
         elif name in WRITE_TOOLS:
             path = tool_input.get("file_path") or tool_input.get("notebook_path")
             offender = settings_write_denial(path, self._workspace)
             reason = (None if offender is None
                       else prompts.settings_write_refused(self._language, offender))
+            if reason is None and skill_form:
+                offender = template_write_denial(path, self._workspace)
+                reason = (None if offender is None
+                          else prompts.template_write_refused(self._language, offender))
         elif name == "WebFetch":
             offender = fetch_denial(tool_input.get("url"), self._user_fetch_hosts)
             reason = (None if offender is None

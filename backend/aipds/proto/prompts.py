@@ -1055,3 +1055,143 @@ def attachment_mention(language: str, rel: str, kind: str) -> str:
                 "화면에 쓰려면 `prototype/` 아래(예: public 폴더)로 복사해서 그 사본을 참조하고, "
                 "원본은 그대로 둬.]")
     return (f"[첨부 문서: {rel} — 사용자가 참고하라고 올린 Markdown 문서야. 필요하면 읽어 봐.]")
+
+
+# ---- skill forms (proto/solution_form.py, proto/skill_runtime.py) ----
+
+_FORM_NAMES = {
+    "ko": {"ai-tool": "개인 AI 도구 (skill + 읽기용 모의 MCP)",
+           "ai-tool-with-system": "AI 도구 + 기존 시스템 (팀 공유 skill + 기존 시스템에 쓰는 모의 MCP + 기록 규칙)",
+           "pipeline": "파이프라인 대상"},
+    "en": {"ai-tool": "personal AI tool (skill + read-only mock MCP)",
+           "ai-tool-with-system": ("AI tool on an existing system (shared skill + a mock MCP "
+                                   "that writes to that system + recording rules)"),
+           "pipeline": "pipeline candidate"},
+}
+
+
+def form_note(language: str, form: str, *, record_name: str = "") -> str:
+    """What the PM decided the prototype is, appended to the opening turn. Only for forms
+    other than `app` — an app build's prompts stay exactly what they were."""
+    lang = _lang(language)
+    name = _FORM_NAMES[lang].get(form)
+    if name is None:
+        return ""
+    if form == "pipeline":
+        if lang == "en":
+            return ("\n\nThe PM decided this prototype's deliverable form: **pipeline candidate**. "
+                    "Build it as an app as usual, and make the decision logic (rules, thresholds, "
+                    "classifications) easy to inspect on screen — that logic is what this "
+                    "prototype validates.\n")
+        return ("\n\nPM이 정한 이 프로토타입의 결과물 형태는 **파이프라인 대상**이야. 평소처럼 앱으로 "
+                "만들되, 판정 로직(규칙, 임계값, 분류)을 화면에서 확인하기 쉽게 만들어줘. 이 "
+                "프로토타입이 검증하는 것은 그 로직이야.\n")
+    record = record_name.strip()
+    if lang == "en":
+        text = (f"\n\nThe PM decided this prototype's deliverable form: **{name}**. "
+                "Follow the \"Skill form\" section of the build contract (`CLAUDE.md`) and the "
+                "`skill-prototype` skill: write only `prototype/skills/`, `prototype/mcp/` and "
+                "`prototype/prototype.json`; `prototype/runtime/`, `package.json`, "
+                "`package-lock.json` and `.gitignore` are the shared template and cannot be "
+                "changed, and no npm package can be added.\n")
+        if form == "ai-tool-with-system":
+            text += ("The mock MCP **must have a write tool** whose input states what is written, "
+                     "where, under whose name and with which criteria version.\n")
+        if record:
+            text += f"The system of record is called \"{record}\"; use it as `recordName`.\n"
+        return text
+    text = (f"\n\nPM이 정한 이 프로토타입의 결과물 형태는 **{name}**이야. 빌드 계약(`CLAUDE.md`)의 "
+            "\"skill 형태\" 절과 `skill-prototype` 스킬을 따라줘. `prototype/skills/`, "
+            "`prototype/mcp/`, `prototype/prototype.json`만 써. `prototype/runtime/`, "
+            "`package.json`, `package-lock.json`, `.gitignore`는 공통 템플릿이라 바꿀 수 없고, "
+            "npm 패키지도 추가할 수 없어.\n")
+    if form == "ai-tool-with-system":
+        text += ("모의 MCP에는 **쓰기 도구가 반드시 있어야 해.** 무엇을, 어느 위치에, 누구 이름으로, "
+                 "어떤 기준 버전으로 남기는지가 도구 입력에 드러나야 해.\n")
+    if record:
+        text += f"기록처 이름은 \"{record}\"야. `recordName`에 이 이름을 써줘.\n"
+    return text
+
+
+def skill_plan_prompt(language: str, *, spec_key: str, form_note: str,
+                      instructions_key: str | None = None,
+                      iteration_log_key: str | None = None,
+                      results_key: str | None = None,
+                      request: str | None = None) -> str:
+    """Opening turn of a first build in a skill form. Same discipline as `plan_prompt` — plan,
+    ask for approval, then build — without the screen-related parts: there is no screen to
+    design (the preview is the shared template), so no design-style question and no sub-path
+    rules."""
+    src = _sources(language, spec_key, instructions_key)
+    note = (_instructions_note(language, instructions_key)
+            + _discovery_note(language, iteration_log_key, results_key))
+    if _lang(language) == "en":
+        base = (
+            f"Read {src} and draw up a plan for building this prototype.\n"
+            "**In this turn, plan only — do not start building.**\n"
+            + form_note +
+            "\nHow to proceed:\n"
+            f"1. First read {src} and get the requirements exactly right.{note} Read the "
+            "spec's Agent Requirements as the skill, its Tools as mock MCP tools, and its "
+            "Sample Interactions as the validation scenarios.\n"
+            "2. Then present your plan: the skills (name and the description that decides "
+            "when each is invoked), the reference files with the criteria tables, the mock MCP "
+            "tools (read or write, input and output), the generated sample data, and "
+            "`prototype.json`. State what was ambiguous in the spec and what you assumed.\n"
+            "3. After presenting the plan, **you MUST use AskUserQuestion to ask whether to "
+            "execute it as written or change something, and wait for my answer.**\n"
+            "4. Do not create or modify any file during the planning stage.\n"
+            "5. Start building only after I approve; ask with AskUserQuestion when something "
+            "needs a decision.\n\n"
+            "Rules for the build stage (apply after approval):\n"
+            "- Write the skills, the sample data and `prototype.json` in English.\n"
+            "- When finished, **declare completion with the `build_complete` tool**. In "
+            "`changes`, include the line \"Runtime form: skill + mock MCP (Claude Agent SDK)\" "
+            "along with how the build differs from the spec; list the criteria and thresholds "
+            "you chose in `decisions`, one per line.\n"
+        )
+    else:
+        base = (
+            f"{src} 파일을 읽고, 프로토타입 구현 계획을 세워줘.\n"
+            "**이번 턴에서는 계획만 세우고 빌드는 시작하지 마.**\n"
+            + form_note +
+            "\n진행 방식:\n"
+            f"1. 먼저 {src}를 읽고 요구사항을 정확히 파악해줘.{note} 명세의 Agent "
+            "Requirements는 skill로, Tools는 모의 MCP 도구로, Sample Interactions는 검증 "
+            "시나리오로 읽어줘.\n"
+            "2. 그다음 계획을 제시해줘. skill(이름과, 언제 불릴지를 정하는 description), 기준표를 "
+            "담은 reference 파일, 모의 MCP 도구(읽기/쓰기, 입력·출력), 생성할 표본 데이터, "
+            "`prototype.json`을 포함하고, 스펙에서 애매했던 부분과 네가 가정한 내용도 밝혀줘.\n"
+            "3. 계획을 제시한 뒤 **반드시 AskUserQuestion으로 이 계획대로 실행할지, 수정할 부분이 "
+            "있는지 물어보고 내 답을 기다려줘.**\n"
+            "4. 계획 단계에서는 파일을 만들거나 수정하지 마.\n"
+            "5. 내가 승인한 뒤에 빌드를 시작하고, 결정이 필요한 사항은 AskUserQuestion으로 "
+            "먼저 물어봐줘.\n\n"
+            "빌드 단계에서 지킬 것(승인 후 적용):\n"
+            "- skill, 표본 데이터, `prototype.json`은 한국어로 써줘.\n"
+            "- 다 만들면 **`build_complete` 도구로 완료를 선언해줘.** `changes`에는 스펙과 다르게 "
+            "만든 것과 함께 \"실행 형태: skill + 모의 MCP (Claude Agent SDK)\" 줄을 넣고, 네가 정한 "
+            "기준·임계값은 `decisions`에 한 줄씩 적어줘.\n"
+        )
+    return _with_request(base, language, request)
+
+
+def template_write_refused(language: str, path: str) -> str:
+    if _lang(language) == "en":
+        return (f"Refused: `{path}` belongs to the shared skill preview template, which AI-PDS Web "
+                "owns and restores on every hosting start. Write only `prototype/skills/`, "
+                "`prototype/mcp/` and `prototype/prototype.json`.")
+    return (f"거부됨: `{path}`는 AI-PDS Web이 관리하는 공통 skill 미리보기 템플릿이라 호스팅할 때마다 "
+            "원본으로 되돌아가. `prototype/skills/`, `prototype/mcp/`, `prototype/prototype.json`만 "
+            "써줘.")
+
+
+def dependency_change_refused(language: str, fragment: str) -> str:
+    if _lang(language) == "en":
+        return (f"Refused: `{fragment}` would change the template's dependencies or files. A "
+                "skill-form prototype uses only what the template ships "
+                "(`@modelcontextprotocol/sdk`, `zod`, `tsx`); move what you need into the mock "
+                "MCP tools with those.")
+    return (f"거부됨: `{fragment}`는 템플릿의 의존성이나 파일을 바꿔. skill 형태 프로토타입은 템플릿에 "
+            "들어 있는 것(`@modelcontextprotocol/sdk`, `zod`, `tsx`)만 쓸 수 있어. 필요한 계산은 "
+            "그것들로 모의 MCP 도구에 넣어줘.")

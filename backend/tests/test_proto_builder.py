@@ -158,7 +158,7 @@ async def test_disconnect_without_a_turn_is_a_noop(tmp_path):
 _SID = "11111111-2222-3333-4444-555555555555"
 
 
-def _real_options(resume=False, **kw):
+def _real_options(resume=False, form=None, **kw):
     """Capture the ClaudeAgentOptions the default factory hands the SDK."""
     import claude_agent_sdk
     import aipds.proto.builder as bmod
@@ -174,6 +174,8 @@ def _real_options(resume=False, **kw):
         builder = bmod.PrototypeBuilder(
             workspace="/tmp/ws", config_dir="/opt/aipds/proto-config",
             session_id=_SID, resume=resume, **kw)
+        if form is not None:
+            builder.set_form(form)
         builder._factory()
     finally:
         claude_agent_sdk.ClaudeSDKClient = original
@@ -205,7 +207,10 @@ def test_every_shipped_skill_is_enabled_and_every_enabled_skill_ships():
     import aipds
     skills_dir = Path(aipds.__file__).resolve().parents[2] / "proto-config" / "skills"
     shipped = {p.parent.name for p in skills_dir.glob("*/SKILL.md")}
-    assert set(_real_options().skills) == shipped
+    # App builds and skill-form builds (proto/solution_form.py) enable different lists; together
+    # they cover every shipped skill.
+    enabled = set(_real_options().skills) | set(_real_options(form="ai-tool").skills)
+    assert enabled == shipped
 
 
 def test_the_projects_effort_reaches_the_build_cli():
