@@ -68,6 +68,10 @@ export function buildOptions({ protoDir, resume, parentEnv = process.env, abortC
     strictMcpConfig: true,
     mcpServers: mockServer(protoDir, parentEnv),
     systemPrompt: { type: "preset", preset: "claude_code", append: SYSTEM_APPEND },
+    // Thinking stays adaptive (the model decides), but its summary is returned so the execution
+    // pane can show why a skill or tool was chosen. The default display omits it (measured with
+    // SDK 0.3.333: no thinking blocks at all without `display`).
+    thinking: { type: "adaptive", display: "summarized" },
     resume: resume || undefined,
     maxTurns: 20,
     abortController,

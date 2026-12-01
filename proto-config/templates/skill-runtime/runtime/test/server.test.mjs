@@ -159,3 +159,17 @@ test("the tools snapshot is written from tools/list and only refreshed on change
   assert.equal(calls, 1);
   assert.ok(await refreshToolsSnapshot(protoDir, { connect, force: true }));
 });
+
+test("the page's modules are served as JavaScript", async () => {
+  const protoDir = makePrototype();
+  const { url, close } = await serve(protoDir, fakeTurn());
+  try {
+    for (const name of ["app.js", "markdown.mjs", "keys.mjs"]) {
+      const res = await fetch(`${url}/${name}`);
+      assert.equal(res.status, 200, name);
+      assert.match(res.headers.get("content-type"), /text\/javascript/);
+    }
+  } finally {
+    await close();
+  }
+});

@@ -22,6 +22,8 @@ const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/markdown.mjs": ["markdown.mjs", "text/javascript; charset=utf-8"],
+  "/keys.mjs": ["keys.mjs", "text/javascript; charset=utf-8"],
 };
 
 const SECURITY_HEADERS = {

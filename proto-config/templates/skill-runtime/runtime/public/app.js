@@ -1,10 +1,12 @@
 // Skill preview client. Plain DOM, no framework: the page is part of the shared template,
 // never edited by the build agent. All text from the model or the mock tools is inserted as
-// text (textContent), never as HTML.
+// text (textContent), never as HTML — Markdown is turned into elements by markdown.mjs.
+import { parse, toDom } from "./markdown.mjs";
+import { shouldSend } from "./keys.mjs";
 const TEXT = {
   ko: {
     chat: "채팅", send: "보내기", steps: "실행 과정", records: "기록처", newChat: "새 대화",
-    placeholder: "실제 업무처럼 요청해 보세요", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
+    placeholder: "실제 업무처럼 요청해 보세요 (Enter 전송, Shift+Enter 줄바꿈)", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
     failed: "답변을 받지 못했습니다. 다시 시도해 주세요.", skill: "skill", tool: "도구",
     denied: "거부됨", input: "입력", output: "출력", references: "함께 읽은 reference",
     summary: (s) => `skill ${s.skills.length ? s.skills.join(", ") : "없음"} · 도구 호출 ${s.toolCalls}회 · 기록처 쓰기 ${s.recordWrites}건`,
@@ -13,8 +15,8 @@ const TEXT = {
   },
   en: {
     chat: "Chat", send: "Send", steps: "Execution", records: "System of record", newChat: "New chat",
-    placeholder: "Ask the way you would at work", busy: "Many conversations are running. Send again in a moment.",
-    failed: "No answer came back. Try again.", skill: "skill", tool: "tool",
+    placeholder: "Ask the way you would at work (Enter to send, Shift+Enter for a new line)", busy: "Many conversations are running. Send again in a moment.",
+    failed: "No answer came back. Try again.", skill: "skill", tool: "tool", thinking: "thinking",
     denied: "denied", input: "Input", output: "Output", references: "Reference files loaded",
     summary: (s) => `skills ${s.skills.length ? s.skills.join(", ") : "none"} · ${s.toolCalls} tool call(s) · ${s.recordWrites} record write(s)`,
     noRecords: "No records yet.", noSteps: "Skills invoked and tool calls appear here once you send a request.",
@@ -31,11 +33,25 @@ const el = (tag, cls, text) => {
   return n;
 };
 
+/** Render Markdown into `node`, replacing what it held. */
+function renderMarkdown(node, text) {
+  node.dataset.raw = text;
+  node.replaceChildren(toDom(parse(text)));
+}
+
 function addMessage(role, text) {
-  const n = el("div", `msg ${role}`, text);
+  const n = el("div", `msg ${role}`);
+  // The user's own words stay as typed; the assistant's answer is Markdown.
+  if (role === "assistant") { n.classList.add("md"); renderMarkdown(n, text); } else n.textContent = text;
   $("messages").append(n);
   $("messages").scrollTop = $("messages").scrollHeight;
   return n;
+}
+
+function appendAnswer(node, text) {
+  const raw = node.dataset.raw ? `${node.dataset.raw}\n\n${text}` : text;
+  renderMarkdown(node, raw);
+  $("messages").scrollTop = $("messages").scrollHeight;
 }
 
 function detail(label, value) {
@@ -56,6 +72,13 @@ function newTurn(question) {
 function addStep(turn, step) {
   const row = el("div", `step ${step.kind}`);
   row.id = `step-${step.id}`;
+  if (step.kind === "thinking") {
+    const body = el("div", "md thought");
+    renderMarkdown(body, step.text ?? "");
+    row.append(el("span", "tag", t.thinking), body);
+    turn.append(row);
+    return;
+  }
   const tag = step.kind === "skill" ? t.skill : step.kind === "tool" ? t.tool : t.denied;
   row.append(el("span", "tag", tag), el("span", "", step.kind === "skill" ? step.skill : (step.tool ?? step.name)));
   if (step.references?.length) row.append(detail(t.references, step.references.join("\n")));
@@ -128,8 +151,8 @@ async function send(message) {
         if (!line.startsWith("data: ")) continue;
         const ev = JSON.parse(line.slice(6));
         if (ev.type === "text") {
-          if (!answer) answer = addMessage("assistant", "");
-          answer.textContent += (answer.textContent ? "\n\n" : "") + ev.text;
+          if (!answer) answer = addMessage("assistant", ev.text);
+          else appendAnswer(answer, ev.text);
         } else if (ev.type === "step") addStep(turn, ev);
         else if (ev.type === "result") addResult(ev);
         else if (ev.type === "error") addMessage("error", t.failed);
@@ -163,6 +186,13 @@ async function main() {
     b.onclick = () => { $("input").value = ex; $("input").focus(); };
     $("examples").append(b);
   }
+  // Enter sends, Shift+Enter breaks the line. Not while an IME is composing: the Enter that
+  // confirms a Korean or Japanese syllable must not send a half-typed message.
+  $("input").addEventListener("keydown", (e) => {
+    if (!shouldSend(e)) return;
+    e.preventDefault();
+    if (!$("send").disabled) $("composer").requestSubmit();
+  });
   $("composer").onsubmit = (e) => {
     e.preventDefault();
     const message = $("input").value.trim();

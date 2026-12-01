@@ -43,6 +43,13 @@ export class TurnTracker {
         if (b.type === "text" && b.text) {
           this.text.push(b.text);
           out.push({ type: "text", text: b.text });
+        } else if (b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) {
+          // The model's thinking summary (options.mjs asks for `display: 'summarized'`). Shown
+          // in the execution pane in order with the calls; not counted in the summary.
+          const step = { id: `thinking-${this.steps.length}`, kind: "thinking", name: "thinking",
+            text: clip(b.thinking.trim()) };
+          this.steps.push(step);
+          out.push({ type: "step", ...step });
         } else if (b.type === "tool_use") {
           const step = this.#step(b);
           this.steps.push(step);
