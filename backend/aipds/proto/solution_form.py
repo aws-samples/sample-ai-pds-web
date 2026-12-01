@@ -106,8 +106,13 @@ async def load_many(s3, slugs) -> dict[str, SolutionForm]:
 
 
 async def form_of(s3, slug: str) -> str:
-    """The decided form, `app` when there is none (today's behaviour)."""
-    decided = await load(s3, slug)
+    """The decided form, `app` when there is none (today's behaviour). A failed read is also
+    `app`: the list and hosting paths must keep working as they did before decisions existed."""
+    try:
+        decided = await load(s3, slug)
+    except Exception:  # noqa: BLE001
+        _log.exception("reading the form decision of %s failed; treated as app", slug)
+        return "app"
     return decided.form if decided is not None else "app"
 
 

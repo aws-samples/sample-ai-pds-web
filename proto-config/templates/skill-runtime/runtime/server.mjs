@@ -1,83 +1,166 @@
-// Skill preview server. Plain node:http — no framework and no build step, so hosting
-// can restart it in well under a second when only skills/, mcp/ or prototype.json
-// changed. Serves under PROTO_BASE_PATH (the proxy forwards the full public path).
+// Skill preview server. Plain node:http — no framework and no build step, so hosting can
+// restart it in well under a second when only skills/, mcp/ or prototype.json changed.
+// Serves under PROTO_BASE_PATH (the AI-PDS proxy forwards the full public path).
+//
+// Three panes on one page: chat, the execution steps of each turn, and the system of record
+// (what the mock MCP wrote). Conversations continue per browser (cookie); the records are
+// shared by everyone using this prototype, so several people can carry one record forward.
 import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runTurn } from "./agent.mjs";
+import { TurnTracker } from "./log.mjs";
+import { Store, isSessionId } from "./store.mjs";
 
 const runtimeDir = dirname(fileURLToPath(import.meta.url));
-const protoDir = dirname(runtimeDir);
-const base = (process.env.PROTO_BASE_PATH || "").replace(/\/+$/, "");
-const port = Number(process.env.PORT || 4000);
+const COOKIE = "skill_sid";
+const MAX_MESSAGE = 8000;
 
-function readConfig() {
-  try {
-    return JSON.parse(readFileSync(join(protoDir, "prototype.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
+const STATIC = {
+  "/": ["index.html", "text/html; charset=utf-8"],
+  "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/style.css": ["style.css", "text/css; charset=utf-8"],
+};
 
-function send(res, status, type, body) {
-  res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+const SECURITY_HEADERS = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    + "connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+};
+
+function send(res, status, type, body, headers = {}) {
+  res.writeHead(status, { "content-type": type, ...SECURITY_HEADERS, ...headers });
   res.end(body);
 }
 
-async function readBody(req, limit = 64 * 1024) {
+const json = (res, status, body, headers) =>
+  send(res, status, "application/json; charset=utf-8", JSON.stringify(body), headers);
+
+async function readBody(req, limit = 32 * 1024) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new Error("body too large");
+    if (size > limit) throw Object.assign(new Error("too large"), { status: 413 });
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    throw Object.assign(new Error("bad json"), { status: 400 });
+  }
 }
 
-const sessions = new Map();
-
-async function chat(req, res) {
-  const { message, conversation } = await readBody(req);
-  if (typeof message !== "string" || !message.trim()) return send(res, 400, "text/plain", "empty");
-  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-  const emit = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
-  const abortController = new AbortController();
-  res.on("close", () => abortController.abort());
-  try {
-    for await (const m of runTurn({ protoDir, prompt: message,
-      resume: sessions.get(conversation), abortController })) {
-      if (m.type === "system" && m.subtype === "init") sessions.set(conversation, m.session_id);
-      emit(m);
-    }
-  } catch (err) {
-    emit({ type: "error", message: String(err?.message || err) });
+function cookieSid(req) {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [k, v] = part.trim().split("=");
+    if (k === COOKIE && isSessionId(v)) return v;
   }
-  res.end();
+  return null;
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url, "http://local");
-  if (base && !(url.pathname === base || url.pathname.startsWith(`${base}/`))) {
-    return send(res, 404, "text/plain", "not found");
-  }
-  const path = url.pathname.slice(base.length) || "/";
-  try {
-    if (req.method === "GET" && path === "/") {
-      return send(res, 200, "text/html; charset=utf-8",
-        readFileSync(join(runtimeDir, "public", "index.html")));
-    }
-    if (req.method === "GET" && path === "/api/config") {
-      return send(res, 200, "application/json", JSON.stringify(readConfig()));
-    }
-    if (req.method === "POST" && path === "/api/chat") return await chat(req, res);
-    return send(res, 404, "text/plain", "not found");
-  } catch (err) {
-    if (!res.headersSent) send(res, 500, "text/plain", "error");
-  }
-});
+/**
+ * The request handler. `runTurn` is injected so tests can drive the server without the SDK.
+ * `protoDir` is the prototype tree (the parent of runtime/).
+ */
+export function createApp({ protoDir, base = "", runTurn, now = () => new Date() }) {
+  const store = new Store(protoDir);
+  let active = 0;
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`skill runtime listening on 127.0.0.1:${port}${base}`);
-});
+  function session(req) {
+    const existing = cookieSid(req);
+    if (existing) return { sid: existing, headers: {} };
+    const sid = randomBytes(16).toString("hex");
+    return {
+      sid,
+      headers: { "set-cookie": `${COOKIE}=${sid}; Path=${base || "/"}; HttpOnly; SameSite=Lax` },
+    };
+  }
+
+  async function chat(req, res) {
+    const body = await readBody(req);
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (!message || message.length > MAX_MESSAGE) return json(res, 400, { error: "message" });
+    const { sid, headers } = session(req);
+    if (active >= store.settings().maxConversations) {
+      return json(res, 429, { error: "busy" }, headers);
+    }
+    active += 1;
+    const recordsBefore = store.records().length;
+    const tracker = new TurnTracker();
+    res.writeHead(200, { "content-type": "text/event-stream", ...SECURITY_HEADERS, ...headers });
+    const emit = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+    const abortController = new AbortController();
+    res.on("close", () => abortController.abort());
+    const started = now();
+    try {
+      const turn = await runTurn({ protoDir, prompt: message, resume: store.sdkSession(sid),
+        abortController });
+      tracker.references = turn.references ?? {};
+      for await (const m of turn.messages) {
+        for (const ev of tracker.observe(m)) emit(ev);
+      }
+    } catch (err) {
+      if (!abortController.signal.aborted) emit({ type: "error", message: "turn failed" });
+      console.error("turn failed:", err?.message ?? err);
+    } finally {
+      active -= 1;
+    }
+    store.setSdkSession(sid, tracker.sessionId);
+    const summary = tracker.summary(Math.max(0, store.records().length - recordsBefore));
+    store.appendTurn(sid, {
+      at: started.toISOString(), user: message, answer: tracker.text.join("\n\n"),
+      steps: tracker.steps, summary, usage: tracker.usage, model: tracker.model,
+    });
+    emit({ type: "done", summary });
+    res.end();
+  }
+
+  return async function handle(req, res) {
+    const url = new URL(req.url, "http://local");
+    if (base && !(url.pathname === base || url.pathname.startsWith(`${base}/`))) {
+      return send(res, 404, "text/plain", "not found");
+    }
+    const path = url.pathname.slice(base.length) || "/";
+    try {
+      if (req.method === "GET" && STATIC[path]) {
+        const [file, type] = STATIC[path];
+        return send(res, 200, type, readFileSync(join(runtimeDir, "public", file)));
+      }
+      if (req.method === "GET" && path === "/api/config") {
+        return json(res, 200, { ...store.config(), language: store.settings().language });
+      }
+      if (req.method === "GET" && path === "/api/records") {
+        return json(res, 200, { records: store.records() });
+      }
+      if (req.method === "GET" && path === "/api/history") {
+        const sid = cookieSid(req);
+        return json(res, 200, { turns: sid ? store.turns(sid) : [] });
+      }
+      if (req.method === "POST" && path === "/api/new") {
+        const sid = randomBytes(16).toString("hex");
+        return json(res, 200, { ok: true }, {
+          "set-cookie": `${COOKIE}=${sid}; Path=${base || "/"}; HttpOnly; SameSite=Lax` });
+      }
+      if (req.method === "POST" && path === "/api/chat") return await chat(req, res);
+      return send(res, 404, "text/plain", "not found");
+    } catch (err) {
+      if (!res.headersSent) json(res, err?.status ?? 500, { error: "request" });
+      else res.end();
+    }
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { runTurn } = await import("./agent.mjs");
+  const protoDir = dirname(runtimeDir);
+  const base = (process.env.PROTO_BASE_PATH || "").replace(/\/+$/, "");
+  const port = Number(process.env.PORT || 4000);
+  createServer(createApp({ protoDir, base, runTurn })).listen(port, "127.0.0.1", () => {
+    console.log(`skill runtime listening on 127.0.0.1:${port}${base}`);
+  });
+}

@@ -390,7 +390,11 @@ async def list_prototypes(pid: str):
         # stale, and it saves the cost of walking the tree (this route is polled
         # -- the same reason `newest_source_mtime` prunes excluded directories).
         preview_stale = False
-        if state == "running" and host_info is not None and host_info.built_at:
+        # A skill-form preview reads its skills, mock MCP and prototype.json on every turn, so
+        # what runs is never an older version of them (proto/skill_runtime.py).
+        form = await solution_form.form_of(app_module.s3_store_factory(pid), slug)
+        skill_form = form in solution_form.SKILL_FORMS
+        if state == "running" and host_info is not None and host_info.built_at and not skill_form:
             newest = newest_source_mtime(app_module._proto_root() / pid / slug)
             preview_stale = newest is not None and newest > host_info.built_at
 
@@ -404,6 +408,8 @@ async def list_prototypes(pid: str):
                     "state": state, "port": port,
                     "session_open": session_open,
                     "preview_stale": preview_stale,
+                    # The deliverable form (proto/solution_form.py); "app" without a decision.
+                    "form": form,
                     "access_url": access_url,
                     # The last hosting attempt failed. `state` cannot carry it: a failed start
                     # still has its build, so the card reads `built` -- and `built` had no log
@@ -785,6 +791,13 @@ async def reset_prototype(pid: str, slug: str):
         else:
             del app_module.proto_sessions[(pid, slug)]
 
+    # Skill-form previews keep their conversations in the local tree the reset deletes. They
+    # are evidence like the demo records beside them (proto/skill_runtime.py), so they are
+    # archived first — best effort: the archive is refreshed on every start and stop already.
+    if not failures:
+        from aipds.proto.hosting import _archive_conversations
+        await _archive_conversations(pid, slug, app_module._proto_root() / pid / slug / "prototype")
+
     # Keep what Discovery cites (survey, change history, the validated source) before any of it
     # is deleted; if that copy fails, nothing is deleted (proto/reset_evidence.py header).
     if not failures:
@@ -996,6 +1009,16 @@ async def put_solution_form(pid: str, slug: str, body: solution_form.Decision):
         await solution_form.save(app_module.s3_store_factory(pid), slug, body)
     except solution_form.Locked:
         raise HTTPException(status_code=409, detail=ec.FORM_LOCKED)
+    if body.form in solution_form.SKILL_FORMS:
+        # Clone the shared template now, before the first build session (proto/skill_runtime.py).
+        # Best effort: the build session start and every hosting start sync it again.
+        from aipds.proto import skill_runtime
+        try:
+            await asyncio.to_thread(skill_runtime.sync,
+                                    app_module._proto_root() / pid / slug / "prototype",
+                                    app_module.project_language(pid))
+        except Exception:
+            _log.exception("cloning the skill runtime template failed: %s/%s", pid, slug)
     return await _solution_form_view(pid, slug)
 
 

@@ -167,6 +167,16 @@ class UsageRecorder:
             self._add(key, tier, delta, False)
             self._seen[mid] = (key, tier, {f: max(counts[f], counted[f]) for f in counts})
 
+    def add_sdk_usage(self, usage: dict | None, model: str | None = None) -> None:
+        """One Agent SDK turn's aggregate usage (the result message's `usage`), counted as one
+        request. Used for skill preview turns, which run outside this process
+        (proto/skill_runtime.archive)."""
+        if not isinstance(usage, dict):
+            return
+        counts = _sdk_counts(usage)
+        key = self._key(model)
+        self._add(key, pricing.tier_of(key, _prompt_tokens(counts)), counts, True)
+
     def add_converse(self, usage: dict | None) -> None:
         """One Bedrock Converse call's usage (Strands `accumulated_usage`). Used by one-shot calls."""
         if not isinstance(usage, dict):
