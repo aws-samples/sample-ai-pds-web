@@ -26,12 +26,13 @@ from aipds.models import AgentEvent
 from aipds.turn_job import TurnJobs
 from aipds.proto.store import (PrototypeStore, has_build_output,  # noqa: F401 — re-export
                                mark_completed, output_digest)
+from aipds.proto import skill_runtime, solution_form
 from aipds.proto import prompts
 from aipds.proto.build_guard import user_url_hosts
 from aipds.proto.design_choice import effective_profile
 from aipds.proto.design_sync import sync_design
 from aipds.proto.hosting import restore_local
-from aipds.pathsafe import unlink_beneath, write_beneath
+from aipds.pathsafe import beneath, unlink_beneath, write_beneath
 from aipds.s3store import S3StoreLike
 from aipds.proto import layout
 
@@ -202,6 +203,10 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+class _SkipDesign(Exception):
+    """Control flow: a skill-form session applies no brand theme."""
+
+
 class PrototypeSession:
     """One prototype's build session: owns the durable session id, the build
     directory, the turn relay, the questions interrupt id, and the idle timer.
@@ -234,6 +239,9 @@ class PrototypeSession:
         # whole feature is opt-in.
         self._design_profiles = design_profiles
 
+        #: The deliverable form, read at `start()` (proto/solution_form.py). "app" until then.
+        self._form: str = "app"
+        self._record_name = ""
         self.status: SessionStatus = "starting"
         self._builder: BuilderLike | None = None
         self._session_id: str | None = None
@@ -318,7 +326,9 @@ class PrototypeSession:
         return handoff_key(self.slug)
 
     def build_dir(self) -> Path:
-        return self._build_root / self.project_id / self.slug
+        # pid and slug come from the URL; `beneath` validates both and states the containment
+        # in a form static analysis recognises (pathsafe.beneath).
+        return beneath(self._build_root, self.project_id, self.slug)
 
     # ---- durable session id ----
 
@@ -529,6 +539,20 @@ class PrototypeSession:
         build_dir.mkdir(parents=True, exist_ok=True)
         write_beneath(build_dir, self._spec_key(), spec_md)
 
+        # The deliverable form (proto/solution_form.py). A skill form builds into the shared
+        # template, which must be in place before the agent looks at `prototype/`; it is
+        # re-synced here in case the decision's clone did not happen (another instance, a
+        # restored tree). "app" — also without a decision — changes nothing below.
+        self._form = await solution_form.form_of(self._s3, self.slug)
+        if self._form in solution_form.SKILL_FORMS:
+            self._record_name = await self._decided_record_name()
+            try:
+                await asyncio.to_thread(skill_runtime.sync, build_dir / "prototype",
+                                        self._language)
+            except Exception:
+                _log.exception("skill runtime clone at session start failed: %s/%s",
+                               self.project_id, self.slug)
+
         # The improvement session re-plants, from the current tree, the baseline for "do
         # not accept completion if nothing has changed since the last completion"
         # (proto/tools.py). A handoff existing means the last session declared
@@ -586,18 +610,30 @@ class PrototypeSession:
         # the two call sites diverge on this discipline, only one of them becomes
         # vulnerable to brand errors.
         try:
+            if self._form in solution_form.SKILL_FORMS:
+                # The preview screen is the template's; a brand theme has nothing to apply to.
+                raise _SkipDesign
             profile = (await self._design_profiles.load()
                        if self._design_profiles is not None else None)
             # The user's Step 2 answer decides whether the brand applies at all.
             profile = await effective_profile(profile, self._s3, self.slug, build_dir)
             sync_design(build_dir, profile, self._language)
+        except _SkipDesign:
+            pass
         except Exception:
             _log.exception("design sync at session start failed: %s/%s",
                            self.project_id, self.slug)
 
         self._builder = self._builder_factory(self._session_id, resume)
+        set_form = getattr(self._builder, "set_form", None)
+        if callable(set_form):
+            set_form(self._form)
         self.status = "ready"
         self._arm_idle_timer()
+
+    async def _decided_record_name(self) -> str:
+        decided = await solution_form.load(self._s3, self.slug)
+        return decided.record_name if decided is not None else ""
 
     async def _plant(self, build_dir: Path, key: str) -> str | None:
         """Copy one Discovery document from S3 into cwd at the same path. Its text, or None.
@@ -894,6 +930,19 @@ class PrototypeSession:
         request: handoff is a new session, so there is no other way to know about the
         previous build.
         """
+        if self._form in solution_form.SKILL_FORMS or self._form == "pipeline":
+            # The form changes what is built; app (and no decision) keeps the prompts as they were.
+            note = prompts.form_note(self._language, self._form, record_name=self._record_name)
+            if self._prompt_kind == "plan" and self._form in solution_form.SKILL_FORMS:
+                return prompts.skill_plan_prompt(
+                    self._language, request=request, spec_key=self._spec_key(),
+                    instructions_key=self._instructions_key,
+                    iteration_log_key=self._iteration_log_key,
+                    results_key=self._results_key, form_note=note)
+            return self._first_prompt_by_kind(request) + note
+        return self._first_prompt_by_kind(request)
+
+    def _first_prompt_by_kind(self, request: str | None) -> str:
         if self._prompt_kind == "handoff" and self._handoff is not None:
             return self._handoff_prompt(self._handoff, request=request)
         if self._prompt_kind == "resume":

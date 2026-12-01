@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skill preview</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <p id="description"></p>
+  <span id="session-label"></span>
+  <button id="new-chat" type="button"></button>
+</header>
+<main>
+  <section id="chat-pane" aria-labelledby="chat-heading">
+    <h2 id="chat-heading" data-i18n="chat"></h2>
+    <div id="messages" aria-live="polite"></div>
+    <div id="examples"></div>
+    <div id="chips"></div>
+    <form id="composer">
+      <button id="attach" type="button" hidden>📎</button>
+      <input id="file" type="file" multiple hidden>
+      <textarea id="input" rows="2" maxlength="8000"></textarea>
+      <button id="send" type="submit">↑</button>
+    </form>
+    <p id="notice" role="status"></p>
+  </section>
+  <section id="steps-pane" aria-labelledby="steps-heading">
+    <h2 id="steps-heading" data-i18n="steps"></h2>
+    <div id="steps"></div>
+  </section>
+  <section id="records-pane" aria-labelledby="records-heading">
+    <h2 id="records-heading"></h2>
+    <div id="records"></div>
+  </section>
+</main>
+<footer id="fidelity"></footer>
+<script src="app.js" type="module"></script>
+</body>
+</html>

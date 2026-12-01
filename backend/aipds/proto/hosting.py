@@ -13,6 +13,7 @@ import logging
 
 from aipds.proto.design_choice import effective_profile
 from aipds.proto.design_sync import sync_design, theme_copies
+from aipds.pathsafe import beneath
 from aipds.proto.host import HostInfo
 from aipds.proto.store import PrototypeStore
 
@@ -113,9 +114,7 @@ async def host_prototype(pid: str, slug: str) -> tuple[HostInfo, str | None]:
 
 async def _host_prototype(pid: str, slug: str) -> tuple[HostInfo, str | None]:
     import aipds.app as app_module
-    from aipds.routes.proto_public import public_base_path
 
-    host = app_module.proto_host()
     build_dir = app_module._proto_root() / pid / slug
     store = prototype_store(pid)
 
@@ -126,6 +125,12 @@ async def _host_prototype(pid: str, slug: str) -> tuple[HostInfo, str | None]:
         except Exception:
             _log.exception("prototype source restore before host failed: %s/%s",
                            pid, slug)
+
+    from aipds.proto import solution_form
+    s3 = app_module.s3_store_factory(pid)
+    form = await solution_form.form_of(s3, slug)
+    if form in solution_form.SKILL_FORMS:
+        return await _host_skill_prototype(pid, slug, build_dir, store, s3)
 
     # Refresh the brand theme right before the rebuild. Hosting runs `npm run build` on the
     # existing tree without an rmtree (proto/host.py), so just rewriting the files here changes
@@ -151,6 +156,45 @@ async def _host_prototype(pid: str, slug: str) -> tuple[HostInfo, str | None]:
         # takes priority over colors. The cause remains in the log.
         _log.exception("design sync before host failed: %s/%s", pid, slug)
 
+    return await _start_and_publish(pid, slug, build_dir, store)
+
+
+async def _host_skill_prototype(pid: str, slug: str, build_dir, store, s3
+                                ) -> tuple[HostInfo, str | None]:
+    """The skill-form path (proto/skill_runtime.py): keep the last run's conversations, put the
+    web's template back over whatever is there, then start — skipping `npm install` when the
+    template's dependencies did not change. No brand sync: the preview screen is the template's."""
+    import aipds.app as app_module
+    from aipds.proto import skill_runtime
+    host = app_module.proto_host()
+    proto_dir = build_dir / "prototype"
+    await _archive_conversations(pid, slug, proto_dir)
+    report = skill_runtime.sync(proto_dir, app_module.project_language(pid))
+    if report.changed or report.removed:
+        _log.warning("skill runtime template differed in %s/%s: changed=%s removed=%s",
+                     pid, slug, report.changed, report.removed)
+        host.note(pid, slug, "the template was changed outside the web and was restored: "
+                             + ", ".join(report.changed + report.removed))
+    return await _start_and_publish(pid, slug, build_dir, store,
+                                    install_key=skill_runtime.install_key())
+
+
+async def _archive_conversations(pid: str, slug: str, proto_dir) -> None:
+    """Best effort: a failed archive must not block hosting or stopping."""
+    import aipds.app as app_module
+    from aipds.proto import skill_runtime
+    try:
+        await skill_runtime.archive(app_module.s3_store_factory(pid), slug, proto_dir,
+                                    usage=app_module.usage_recorder(pid, "prototype"))
+    except Exception:
+        _log.exception("archiving preview conversations failed: %s/%s", pid, slug)
+
+
+async def _start_and_publish(pid: str, slug: str, build_dir, store, *,
+                             install_key: str | None = None) -> tuple[HostInfo, str | None]:
+    import aipds.app as app_module
+    from aipds.routes.proto_public import public_base_path
+    host = app_module.proto_host()
     info = await host.start(
         # cwd is explicit: ProtoHost's default is {root}/{pid}/{slug}, one level above the tree to
         # serve (where only the spec .md is — npm would die with package.json ENOENT).
@@ -161,7 +205,8 @@ async def _host_prototype(pid: str, slug: str) -> tuple[HostInfo, str | None]:
         base_path=public_base_path(pid, slug),
         # Same source as the build agent and Discovery (app.project_model) — the prototype app's
         # runtime LLM calls must also run on the model the project chose.
-        model_id=app_module.project_model(pid))
+        model_id=app_module.project_model(pid),
+        **({"install_key": install_key} if install_key is not None else {}))
     if info.state != "running":
         return info, None
 
@@ -186,7 +231,10 @@ async def _host_prototype(pid: str, slug: str) -> tuple[HostInfo, str | None]:
 async def stop_prototype(pid: str, slug: str) -> None:
     """Stop hosting and clear the desired state — so it does not come back up after a restart."""
     import aipds.app as app_module
+    from aipds.proto import solution_form
     await app_module.proto_host().stop(pid, slug)
+    if await solution_form.form_of(app_module.s3_store_factory(pid), slug) in solution_form.SKILL_FORMS:
+        await _archive_conversations(pid, slug, beneath(app_module._proto_root(), pid, slug, "prototype"))
     store = prototype_store(pid)
     if store is not None:
         await store.clear_desired(slug)

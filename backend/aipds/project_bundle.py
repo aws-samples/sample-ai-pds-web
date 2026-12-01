@@ -97,7 +97,9 @@ class BundleError(ValueError):
 # are not symmetric: missing a build output only makes the zip bigger, but missing `.proto-token`
 # means **a live access credential ships in the download**. The person receiving that zip may be
 # exactly who the token is meant to keep out.
-SOURCE_EXCLUDED_DIRS = frozenset({"node_modules", ".next", ".git"})
+#: `.runtime-home` is the skill preview's CLI home (proto/skill_runtime.py): session transcripts and
+#: caches written while people use the preview. Its conversations are archived as demo records.
+SOURCE_EXCLUDED_DIRS = frozenset({"node_modules", ".next", ".git", ".runtime-home"})
 
 #: `.proto-host.*` is this box's bookkeeping (logs, pid) and means nothing on another instance. Hosting
 #: keeps its bookkeeping outside the build tree (the state tree, proto/host.py), but files with those

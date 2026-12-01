@@ -38,6 +38,8 @@ AIPDS_PROTO_CONFIG_DIR=/abs/path/to/repo/proto-config
 
 현재 켜져 있는 것은 `shadcn-design`(기본)과 `antd-design` 둘이다. 프로토타입마다 어느 쪽을 쓰는지는 `CLAUDE.md`의 선택 규칙이 정한다.
 
+결과물 형태가 skill 계열(`ai-tool`, `ai-tool-with-system`)이면 목록이 `skill-prototype` 하나로 바뀐다. 이 형태는 화면을 만들지 않으므로 디자인 skill이 필요 없다. 미리보기 템플릿은 `templates/skill-runtime/`에 있다(`backend/aipds/proto/skill_runtime.py`).
+
 **왜 이름 목록인가(2026-08-01의 사고).** 예전에는 `skills="all"`이었고, README도
 "커밋하면 끝"이라고 안내했다. 그 전제는 "config dir 아래 것만 켜진다"였는데
 **틀렸다** — `"all"`은 CLI에 번들된 스킬까지 함께 켜고, 그 목록에 `run`("Launch

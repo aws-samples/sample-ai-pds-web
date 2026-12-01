@@ -17,12 +17,16 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from aipds.handoff import readiness as readiness_mod
 from aipds.handoff import supplement as supplement_mod
 from aipds.models import Question
 from aipds.parsers.questions import parse_question_file
 from aipds.question_files import is_question_file, round_of
+
+if TYPE_CHECKING:
+    from aipds.proto.solution_form import SolutionForm
 
 LEDGER = "decisions.md"
 
@@ -41,6 +45,12 @@ _TEXT = {
         "handoff": "인계 시 보완(PM)", "handoff_title": "## 인계 시 보완(PM)",
         "handoff_columns": ("질문", "답", "답한 시각"),
         "unknown": "모름 (열린 결정으로 넘김)", "checking": "확인 중",
+        "forms_title": "## 프로토타입 형태 (PM)",
+        "variant_adopted": "채택", "variant_compared": "비교, 채택 안 함",
+        "forms_columns": ("프로토타입", "형태", "기록처", "대상 AI 도구", "이유", "결정 시각"),
+        "forms": {"app": "앱", "ai-tool": "개인 AI 도구 (skill + MCP)",
+                  "ai-tool-with-system": "AI 도구 + 기존 시스템 (skill + MCP + 기록 규칙)",
+                  "pipeline": "파이프라인 대상 (앱 빌드로 판정 로직 검증)"},
         "stages": {"envision": "Envision", "solution_analysis": "솔루션 분석",
                    "use_case_intake": "유스케이스 접수", "prioritization": "우선순위",
                    "prototype": "프로토타입", "product_strategy": "제품 전략",
@@ -65,6 +75,13 @@ _TEXT = {
         "handoff": "Added at handoff (PM)", "handoff_title": "## Added at handoff (PM)",
         "handoff_columns": ("Question", "Answer", "Answered at"),
         "unknown": "Unknown (moved to open decisions)", "checking": "Being checked with",
+        "forms_title": "## Prototype form (PM)",
+        "variant_adopted": "adopted", "variant_compared": "compared, not adopted",
+        "forms_columns": ("Prototype", "Form", "System of record", "Target AI tools", "Reason",
+                          "Decided at"),
+        "forms": {"app": "App", "ai-tool": "Personal AI tool (skill + MCP)",
+                  "ai-tool-with-system": "AI tool on an existing system (skill + MCP + recording rules)",
+                  "pipeline": "Pipeline candidate (decision logic validated with an app build)"},
         "stages": {"envision": "Envision", "solution_analysis": "Solution analysis",
                    "use_case_intake": "Use case intake", "prioritization": "Prioritization",
                    "prototype": "Prototype", "product_strategy": "Product strategy",
@@ -132,8 +149,14 @@ def _cite(path: str) -> str:
     return path.removeprefix("aiplc-docs/discovery/")
 
 
-def build(contents: Mapping[str, str], record: supplement_mod.Supplement, language: str) -> str:
-    """Question files (workspace path → content) and handoff tab records → `decisions.md`."""
+def build(contents: Mapping[str, str], record: supplement_mod.Supplement, language: str,
+          forms: Mapping[str, "SolutionForm"] | None = None,
+          variant_status: Mapping[str, str] | None = None) -> str:
+    """Question files (workspace path → content), handoff tab records and the prototypes' form
+    decisions (slug → decision, proto/solution_form.py) → `decisions.md`.
+
+    Only forms other than `app` get a row: `app` is what every prototype was before the decision
+    existed, and a package for such a project must stay byte for byte what it was."""
     lab = _TEXT.get(language, _TEXT["ko"])
     by_stage: dict[str, list[tuple[str, str, str]]] = {}
     paths = _question_files(contents)
@@ -165,7 +188,30 @@ def build(contents: Mapping[str, str], record: supplement_mod.Supplement, langua
         head = "| " + " | ".join(cols) + " |\n|" + "---|" * len(cols)
         body = "\n".join("| " + " | ".join(_cell(c) for c in row) + " |" for row in handoff)
         parts.append(f"{lab['handoff_title']}\n\n{head}\n{body}")
+    form_rows = _form_rows(forms or {}, lab, variant_status or {})
+    if form_rows:
+        cols = lab["forms_columns"]
+        head = "| " + " | ".join(cols) + " |\n|" + "---|" * len(cols)
+        body = "\n".join("| " + " | ".join(_cell(c) for c in row) + " |" for row in form_rows)
+        parts.append(f"{lab['forms_title']}\n\n{head}\n{body}")
     return "\n\n".join(parts) + "\n"
+
+
+def _form_rows(forms: Mapping[str, "SolutionForm"], lab: dict,
+               variant_status: Mapping[str, str]) -> list[tuple[str, ...]]:
+    """`variant_status`: id → "adopted" / "compared" for specs built as variants
+    (proto/variants.py). Those rows are listed whatever their form — the comparison is the
+    decision — and say whether the PM adopted them."""
+    rows = []
+    for slug in sorted(forms):
+        f = forms[slug]
+        status = variant_status.get(slug)
+        if f.form == "app" and status is None:
+            continue
+        name = slug if status is None else f"{slug} ({lab['variant_' + status]})"
+        rows.append((name, lab["forms"].get(f.form, f.form), f.record_name or "-",
+                     ", ".join(f.target_tools) or "-", f.memo, f.decided_at))
+    return rows
 
 
 def decisions(contents: Mapping[str, str]) -> list[supplement_mod.Decision]:

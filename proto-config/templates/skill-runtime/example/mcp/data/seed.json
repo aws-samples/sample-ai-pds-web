@@ -1,0 +1,7 @@
+{
+  "orders": [
+    { "id": "SM-1001", "item": "안전ON 무선 충전기", "deliveredDaysAgo": 3, "opened": false, "defect": false },
+    { "id": "SM-1002", "item": "안전ON 보조배터리", "deliveredDaysAgo": 5, "opened": true, "defect": false },
+    { "id": "SM-1003", "item": "안전ON 멀티탭", "deliveredDaysAgo": 12, "opened": true, "defect": true }
+  ]
+}

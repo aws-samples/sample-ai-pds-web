@@ -104,8 +104,10 @@ async def snapshot_before_reset(s3, slug: str, *, now: datetime | None = None) -
     kept is exactly the loss this module prevents.
     """
     survey_keys = await s3.list(survey_prefix(slug))
+    # The form decision (proto/solution_form.py) says which kind of build the evidence came from;
+    # the reset is how a form changes, so the old decision is kept with that evidence.
     doc_keys = [k for k in (layout.change_history_key(slug), questionnaire_md_key(slug),
-                            aggregate_md_key(slug))
+                            aggregate_md_key(slug), f"prototypes/{slug}/solution-form.json")
                 if k in set(await s3.list(k))]
     source_prefix = await _current_source_prefix(s3, slug)
     source_keys = await s3.list(source_prefix) if source_prefix else []

@@ -6,6 +6,8 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { PrototypeCard } from "@/components/prototypes/PrototypeCard";
+import { SolutionFormCard } from "@/components/prototypes/SolutionFormCard";
+import { VariantPanel } from "@/components/prototypes/VariantPanel";
 import { BuildPanel } from "@/components/prototypes/BuildPanel";
 import { SurveyPanel } from "@/components/prototypes/SurveyPanel";
 import { DemoPanel } from "@/components/prototypes/DemoPanel";
@@ -321,8 +323,14 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
         {list.data && list.data.prototypes.length > 0 && (
           <div className="grid gap-3">
             {list.data.prototypes.map((info) => (
+              <div key={info.slug} className={info.variant_of ? "ml-6" : undefined}>
+              {/* A variant of another card (backend proto/variants.py): same spec, another form. */}
+              {info.variant_of && (
+                <p className="text-[11px] text-violet-700 mb-0.5">
+                  {t("variant.badge").replace("{base}", info.variant_of)}
+                </p>
+              )}
               <PrototypeCard
-                key={info.slug}
                 info={info}
                 busy={busySlug === info.slug || info.slug in hostPhases}
                 readOnly={readOnly}
@@ -352,6 +360,17 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
                 shareUrl={info.access_url
                   ? absoluteShareUrl(info.access_url) : undefined}
               />
+              {/* The form decision (backend proto/solution_form.py): ahead of the first build,
+                  a one-line summary after it. */}
+              <SolutionFormCard projectId={projectId} slug={info.slug}
+                                built={info.state !== "none"} readOnly={readOnly} />
+              {/* The comparison sits under the base, after its last variant would be too far. */}
+              {!info.variant_of && (
+                <VariantPanel projectId={projectId} slug={info.slug} readOnly={readOnly}
+                              onChanged={list.reload}
+                              version={list.data?.prototypes.length ?? 0} />
+              )}
+              </div>
             ))}
           </div>
         )}
@@ -364,15 +383,26 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
                 validation feedback for this prototype. */}
             <div className="mt-8 border-t border-slate-100 pt-6">
               <DemoPanel projectId={projectId} slug={surveySlug} readOnly={readOnly}
+                         form={list.data?.prototypes.find((p) => p.slug === surveySlug)?.form}
                          onChanged={bumpEvidence} />
             </div>
             {/* One request for both routes, so neither reaches Discovery alone and overwrites
                 what the other brought in. Viewers cannot send to the workspace. */}
-            {!readOnly && (
-              <div className="mt-8">
-                <ReflectPanel projectId={projectId} slug={surveySlug} version={evidenceVersion} />
-              </div>
-            )}
+            {!readOnly && (() => {
+              // Variants (backend proto/variants.py): only the adopted one's evidence reaches
+              // Discovery, through the comparison table — not through this box.
+              const card = list.data?.prototypes.find((p) => p.slug === surveySlug);
+              const note = card?.variant_of ? t("variant.reflectVariant")
+                : card?.has_variants && !card.adopted_variant ? t("variant.reflectPending")
+                  : card?.adopted_variant && card.adopted_variant !== card.slug ? t("variant.reflectHidden")
+                    : null;
+              return (
+                <div className="mt-8">
+                  {note ? <p className="text-xs text-slate-600 bg-violet-50 rounded-lg p-3">{note}</p>
+                    : <ReflectPanel projectId={projectId} slug={surveySlug} version={evidenceVersion} />}
+                </div>
+              );
+            })()}
           </div>
         )}
       </main>

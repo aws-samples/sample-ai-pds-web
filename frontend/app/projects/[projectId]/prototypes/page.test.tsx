@@ -623,3 +623,18 @@ describe("Prototypes page — 호스팅 시작 따라가기", () => {
     expect(posted.count).toBe(0);           // followed, not started again
   });
 });
+
+describe("reflect box with variants", () => {
+  it("waits for an adoption before anything goes to Discovery", async () => {
+    mockStream();
+    const card = { ...PROTOTYPES[0], has_variants: true, adopted_variant: null };
+    server.use(
+      http.get(`${API_BASE_URL}/projects/p1/prototypes`, () => HttpResponse.json(listing([card]))),
+      http.get(`${API_BASE_URL}/projects/p1/prototypes/todo-app/survey`,
+        () => new HttpResponse(null, { status: 404 })),
+    );
+    render(<PrototypesPage params={params} />);
+    await userEvent.click((await screen.findAllByRole("button", { name: "검증" }))[0]);
+    expect(await screen.findByText(/형태별 변형을 비교하는 중입니다/)).toBeInTheDocument();
+  });
+});

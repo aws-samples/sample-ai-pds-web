@@ -55,9 +55,9 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 from urllib.parse import quote, urlsplit
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, UploadFile
 from starlette.background import BackgroundTask
-from starlette.responses import (PlainTextResponse, RedirectResponse,
+from starlette.responses import (JSONResponse, PlainTextResponse, RedirectResponse,
                                  StreamingResponse)
 
 from aipds import preview_surface
@@ -447,6 +447,48 @@ def _rewritten_location(value: str, pid: str, slug: str) -> str:
     else:
         out = f"{prefix}{path}"
     return f"{out}?{query}" if query else out
+
+
+# ---- skill preview: Word text (proto/preview_attachments.py) ----
+#
+# Under the prototype's own path so its access cookie rides along; declared before the catch-all
+# proxy below, so it never reaches the prototype. Nothing is stored.
+
+#: Extractions running at once across all previews (CPU work on a thread); the rest retry.
+_DOCX_SLOTS = 4
+_docx_active = 0
+
+
+@router.post("/proto/{pid}/{slug}/__aipds/docx-text")
+async def preview_docx_text(pid: str, slug: str, request: Request, file: UploadFile):
+    """The text of an attached Word document, as the Claude apps extract it."""
+    global _docx_active
+    if not preview_surface.on_preview_surface(request.headers):
+        return _not_found()
+    if not _authorized(request, pid, slug):
+        return _not_found()
+    import aipds.app as app_module
+    from aipds.proto import preview_attachments, solution_form
+    if await solution_form.form_of(app_module.s3_store_factory(pid), slug) \
+            not in solution_form.SKILL_FORMS:
+        return _not_found()
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > preview_attachments.MAX_BYTES + 10_000:
+        return JSONResponse({"error": "size"}, status_code=413)
+    if _docx_active >= _DOCX_SLOTS:
+        return JSONResponse({"error": "busy"}, status_code=429)
+    _docx_active += 1
+    try:
+        data = await file.read(preview_attachments.MAX_BYTES + 1)
+        try:
+            result = await asyncio.to_thread(preview_attachments.docx_text,
+                                             file.filename or "", data)
+        except preview_attachments.Refused as exc:
+            return JSONResponse({"error": exc.code},
+                                status_code=413 if exc.code == "size" else 415)
+    finally:
+        _docx_active -= 1
+    return JSONResponse(result, headers={"cache-control": "no-store"})
 
 
 # The slash-less form gets its own route so Starlette never emits its default

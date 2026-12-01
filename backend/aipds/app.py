@@ -526,6 +526,14 @@ def proto_session_factory(project_id: str, slug: str):
     # One meter for the session, shared by the builders it starts (a resume or an improvement
     # session builds a new one), so a response is never counted by two of them.
     usage = usage_recorder(project_id, "prototype")
+    if usage is not None:
+        # The same counts also go to this prototype's own meter, which the variant comparison
+        # reads (proto/variants.py) — the project's meter has no per-prototype split.
+        from aipds.proto.variants import usage_key
+        from aipds.token_usage import TeeRecorder
+        usage = TeeRecorder(usage, UsageRecorder(s3, project_id, "prototype",
+                                                 model_id=project_model(project_id),
+                                                 key=usage_key(slug)))
 
     def builder_factory(session_id: str, resume: bool):
         return PrototypeBuilder(
@@ -600,6 +608,12 @@ def demo_tasks_agent_factory(project_id: str):
     """One-shot caller that suggests demo tasks (proto/demo_tasks.py). Same shape and output
     cap as question generation — thinking tokens count toward max_tokens there too."""
     return one_shot_agent_factory(project_id, max_tokens=8000, source="demo")
+
+
+def solution_form_agent_factory(project_id: str):
+    """One-shot caller that suggests a prototype's form (proto/solution_form.py). Same shape as
+    demo task suggestions; counted with the prototype's usage."""
+    return one_shot_agent_factory(project_id, max_tokens=8000, source="prototype")
 
 
 def handoff_writer_factory(project_id: str):
@@ -914,6 +928,9 @@ app.include_router(history.router, dependencies=_PROJECT_AUTH)
 
 from aipds.routes import uploads  # noqa: E402
 app.include_router(uploads.router, dependencies=_PROJECT_AUTH)
+
+from aipds.routes import work_context as work_context_routes  # noqa: E402
+app.include_router(work_context_routes.router, dependencies=_PROJECT_AUTH)
 
 from aipds.routes import prototypes  # noqa: E402
 app.include_router(prototypes.router, dependencies=_PROJECT_AUTH)

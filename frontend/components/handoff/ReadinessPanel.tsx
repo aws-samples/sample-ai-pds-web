@@ -1,6 +1,7 @@
 // Handoff readiness — shows the server's assessment (handoff/readiness) as-is.
 //
-// Only one thing blocks: without a spec there is nothing to build (blockers). Everything else is a warning — empty
+// Two things block (blockers): without a spec there is nothing to build, and a spec built as variants in several
+// forms needs the PM to adopt one first (backend proto/variants.py). Everything else is a warning — empty
 // sections stay as "no material". Showing rather than hiding them is this screen's job.
 //
 // Spec consistency is a warning too. Reflecting what changed during the build into the spec is done by Discovery's reconciliation
@@ -54,6 +55,7 @@ export function sectionLabel(t: (k: keyof Dict) => string, key: SectionKey): str
 
 export function ReadinessPanel({
   readiness, questionCount, openDecisions = null, generating, hasPackage, onSupplement, onGenerate, onGenerateFresh,
+  onOpenPrototypes,
   onViewPackage, onReconcile, readOnly = false,
 }: {
   readiness: Readiness;
@@ -66,6 +68,8 @@ export function ReadinessPanel({
   hasPackage: boolean;
   onSupplement: () => void;
   onGenerate: () => void;
+  /** To the Prototypes tab, where variants are compared and adopted. */
+  onOpenPrototypes?: () => void;
   /** Regenerates with vision.md written anew instead of as an edit of the last version. */
   onGenerateFresh?: () => void;
   onViewPackage: () => void;
@@ -79,6 +83,8 @@ export function ReadinessPanel({
   const gaps = r.sections.filter((s) => s.status === "partial" || s.status === "missing");
   const noEnvision = r.origin === "B" || r.origin === "EP1";
   const blocked = r.blockers.length > 0;
+  const noSpec = r.blockers.includes("no_spec");
+  const unadopted = r.unadopted ?? [];
 
   const validation = r.prototypes.length === 0
     ? t("handoff.validation.none")
@@ -102,13 +108,23 @@ export function ReadinessPanel({
           {noEnvision && <> · {t("handoff.origin.noEnvision")}</>}
         </div>
         <Row
-          tone={blocked ? "no" : "ok"}
+          tone={noSpec ? "no" : "ok"}
           name={t("handoff.check.spec")}
           hint={t("handoff.check.spec.hint")}
           required={t("handoff.check.required")}
-          value={blocked ? t("handoff.check.spec.none")
+          value={noSpec ? t("handoff.check.spec.none")
             : t("handoff.check.spec.ok").replace("{n}", String(r.prototypes.length))}
         />
+        {unadopted.length > 0 && (
+          <Row
+            tone="no"
+            name={t("handoff.check.variant")}
+            hint={t("handoff.check.variant.hint")}
+            required={t("handoff.check.required")}
+            value={t("handoff.check.variant.none").replace("{list}", unadopted.join(", "))}
+            action={onOpenPrototypes ? { label: t("handoff.check.variant.go"), onClick: onOpenPrototypes } : undefined}
+          />
+        )}
         <Row
           tone={gaps.length ? "warn" : "ok"}
           name={t("handoff.check.sections")}

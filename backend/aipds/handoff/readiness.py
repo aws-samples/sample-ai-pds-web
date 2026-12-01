@@ -143,6 +143,9 @@ class Readiness(BaseModel):
     broken_references: list[str]
     #: Reasons that block generation. If empty, it can be generated.
     blockers: list[str]
+    #: Prototypes built as variants (proto/variants.py) with none adopted yet — the PM has to pick
+    #: which one stands for the spec before the package is made (blocker `variant_not_adopted`).
+    unadopted: list[str] = []
 
 
 def contents_needed(paths: Sequence[str]) -> list[str]:

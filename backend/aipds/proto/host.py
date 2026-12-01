@@ -60,6 +60,8 @@ TOKEN_FILENAME = ".proto-token"  # nosec B105
 _STATE_TOKEN = "token"  # nosec B105
 _STATE_LOG = "host.log"
 _STATE_PID = "host.pid"
+#: The `install_key` of the last successful `npm install` (see `start`).
+_STATE_INSTALL = "install.key"
 
 #: 32 bytes -> 43 urlsafe chars, the same strength as a survey token
 #: (`routes/surveys.py`'s TOKEN_BYTES). Deliberately identical: two kinds of
@@ -424,6 +426,21 @@ class ProtoHost:
         finally:
             log_fh.close()
 
+    @staticmethod
+    def _installed(state: Path, key: str, target_dir: Path) -> bool:
+        try:
+            recorded = state.read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        modules = target_dir / "node_modules"
+        return recorded == key and modules.is_dir() and not modules.is_symlink()
+
+    def note(self, pid: str, slug: str, text: str) -> None:
+        """Append one line of the web's own to this prototype's host log."""
+        log_path = self._state_dir(pid, slug) / _STATE_LOG
+        log_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _note(log_path, text)
+
     async def _wait_for_port(self, proc: "asyncio.subprocess.Process",
                               port: int, timeout: float) -> bool:
         deadline = time.monotonic() + timeout
@@ -461,7 +478,8 @@ class ProtoHost:
 
     async def start(self, pid: str, slug: str, cwd: Path | None = None,
                     base_path: str | None = None,
-                    model_id: str | None = None) -> HostInfo:
+                    model_id: str | None = None,
+                    install_key: str | None = None) -> HostInfo:
         """Run the npm lifecycle for one prototype and return its HostInfo.
 
         `base_path` is the public prefix the reverse proxy serves this prototype
@@ -485,6 +503,13 @@ class ProtoHost:
         Exported to the build step too, for the same reason as base_path: a
         framework may inline `process.env.*` at build time, and a value that
         only appears at start would be baked as undefined.
+
+        `install_key` names the dependency set (the skill preview template's,
+        proto/skill_runtime.install_key). When it equals the key of the last
+        successful install and `node_modules` is there, `npm install` is
+        skipped — the fast restart for a prototype whose dependencies only
+        change with the template. Without a key (every app prototype) nothing
+        changes: install runs every time, as before.
         """
         if self._launcher is not None:
             # If the wrapper is refusing (aipds/launcher.py header), do not fall back to
@@ -533,11 +558,18 @@ class ProtoHost:
         if model_id:
             base_env["BEDROCK_MODEL_ID"] = model_id
 
-        rc = await self._npm_install(pid, slug, target_dir, log_path, base_env)
-        if rc != 0:
-            _note(log_path, f"failed: npm install exited with code {rc}")
-            entry.state = "failed"
-            return self._info(entry)
+        install_state = self._state_dir(pid, slug) / _STATE_INSTALL
+        if install_key is not None and self._installed(install_state, install_key, target_dir):
+            _note(log_path, "npm install skipped: dependencies unchanged since the last install")
+        else:
+            install_state.unlink(missing_ok=True)
+            rc = await self._npm_install(pid, slug, target_dir, log_path, base_env)
+            if rc != 0:
+                _note(log_path, f"failed: npm install exited with code {rc}")
+                entry.state = "failed"
+                return self._info(entry)
+            if install_key is not None:
+                self._write_state(install_state, install_key)
 
         pkg = self._read_package_json(target_dir)
         scripts = pkg.get("scripts", {}) if isinstance(pkg, dict) else {}

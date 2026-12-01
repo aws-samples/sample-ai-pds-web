@@ -115,3 +115,18 @@ export default nextConfig;
 - **When you write paths yourself:** `<Link href="/about">` and `router.push("/about")` get `basePath` prepended for you. References that bypass the framework — `fetch("/api/…")`, `<img src="/logo.png">` — do not, so compose them as `` `${basePath}/…` `` or use Next.js's `<Image>`.
 - **Cookies and browser storage are per prototype only if you keep them so.** Every prototype is served from the same preview domain, told apart only by path. For cookies your server sets, the proxy enforces it: it rewrites `Path` to this prototype's prefix and drops `Domain` and any name starting with `aipds_` (AI-PDS Web's own namespace) — so write `HttpOnly; SameSite=Lax` and let it be; the preview opens as its own page, not in an iframe, so `SameSite=None` and `Partitioned` buy nothing. Two things the proxy cannot see: a cookie set from the page (`document.cookie`) must carry `path=${basePath}/`, and `localStorage` / `sessionStorage` are shared by every prototype on the domain, so prefix every key with the basePath (or keep a login in an `HttpOnly` cookie instead).
 - **If it is not Next.js** (Vite, CRA, …): take the same value from `PROTO_BASE_PATH` — `base` for Vite, `PUBLIC_URL` for CRA — and align URL normalization to the slash-present form.
+
+## Skill form — only when the opening turn says so
+
+The PM decides each prototype's deliverable form before its first build. Only when the opening turn names the form **personal AI tool** or **AI tool on an existing system**, this prototype is not an app: it is skills plus a mock MCP server, run in a shared preview that AI-PDS Web provides. Every other build follows the rest of this contract as before.
+
+In a skill form:
+
+- **`prototype/` already holds the shared template.** `runtime/`, `package.json`, `package-lock.json` and `.gitignore` belong to AI-PDS Web: writes to them are refused, and hosting restores them on every start. There is no `next.config`, no `npm run build` and no screen to design: the preview (chat, the execution steps, the system of record) is the template's.
+- **Write only these:** `prototype/skills/{name}/` (a `SKILL.md` and its reference files), `prototype/mcp/tools.ts` with `prototype/mcp/data/seed.json`, and `prototype/prototype.json`. Follow the `skill-prototype` skill for how each is written.
+- **No new npm packages.** The mock server may use only what the template ships: `@modelcontextprotocol/sdk`, `zod`, and `tsx` to run TypeScript without a build. Adding, removing or upgrading a package is refused.
+- **No scripts in skills.** The preview has no shell, so a script would never run. Put every calculation in a mock MCP tool.
+- **The spec's sections map like this:** Agent Requirements → the skill, Tools → mock MCP tools, Sample Interactions → the scenarios the preview is validated with.
+- **On an existing system** the mock MCP must have a write tool whose input states what is written, where, under whose name and with which criteria version. What it writes goes to `mcp/data/records.json` (the template's `.gitignore` already lists it).
+- **Data is generated samples only**, as everywhere in this contract.
+- **When declaring completion**, include the line `Runtime form: skill + mock MCP (Claude Agent SDK)` in `changes`. It explains, when Discovery reconciles the spec, why the build does not use the SDK the spec names.

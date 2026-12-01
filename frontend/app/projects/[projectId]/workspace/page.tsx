@@ -11,6 +11,7 @@ import { WorkspaceRightPanel } from "@/components/workspace/WorkspaceRightPanel"
 import { WorkspaceDocPanel } from "@/components/workspace/WorkspaceDocPanel";
 import { OpenDocButton } from "@/components/workspace/OpenDocButton";
 import { WelcomeCard } from "@/components/workspace/WelcomeCard";
+import { WorkContextModal } from "@/components/workspace/WorkContextModal";
 import { AttachmentChips } from "@/components/workspace/AttachmentChips";
 import { AttachFilesModal } from "@/components/workspace/AttachFilesModal";
 import { QuestionForm } from "@/components/questions/QuestionForm";
@@ -132,6 +133,9 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
   // Informational, not an error: a repeated upload reused the earlier copy.
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
+  // Work context (lib/api/workContext.ts) — optional input for the solution-form decision.
+  const [workContextOpen, setWorkContextOpen] = useState(false);
+  const closeWorkContext = useCallback(() => setWorkContextOpen(false), []);
   // While a file is being dragged into the chat area. dragenter/leave come in pairs every time
   // a child element is crossed, so the depth is counted — with a single boolean the overlay
   // flickers over children.
@@ -414,6 +418,12 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
               {uploadNotice}
             </p>
           )}
+          <div className="px-4 md:px-8 flex justify-end">
+            <button type="button" onClick={() => setWorkContextOpen(true)}
+                    className="text-xs text-violet-700 hover:underline">
+              {t("workContext.open")}
+            </button>
+          </div>
           <AttachmentChips
             paths={attachments.map((a) => a.path)}
             onRemove={(p) => setAttachments((prev) => prev.filter((x) => x.path !== p))}
@@ -466,6 +476,10 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
       </div>
 
       {attachOpen && <AttachFilesModal onClose={closeAttach} onUpload={attach} />}
+      {workContextOpen && (
+        <WorkContextModal projectId={projectId} onClose={closeWorkContext} onAttach={attach}
+                          readOnly={readOnly} />
+      )}
 
       {sheetOpen && pendingQuestions && (
         <div

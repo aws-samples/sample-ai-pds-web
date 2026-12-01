@@ -872,3 +872,35 @@ def test_record_failure_marks_a_start_that_never_reached_start(root):
     host.record_failure(PID, SLUG, "RuntimeError: s3 unreachable")
     assert host.status(PID, SLUG).state == "failed"
     assert "[AI-PDS] failed: RuntimeError: s3 unreachable" in host.log_tail(PID, SLUG)
+
+
+async def test_install_is_skipped_only_when_the_install_key_matches(root, monkeypatch):
+    """The skill preview's fast restart (proto/skill_runtime.py): its dependencies only change
+    with the template, so a matching key and an existing node_modules skip `npm install`.
+    Without a key (every app prototype) install runs every time, as before."""
+    target = _seed_build_dir(root)
+    host = ProtoHost(root=root, port_range=range(4011, 4020))
+    real_exec = asyncio.create_subprocess_exec
+    installs: list[tuple] = []
+
+    async def spy(program, *args, **kwargs):
+        if program == "npm" and args[:1] == ("install",):
+            installs.append(args)
+        return await real_exec(program, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    try:
+        assert (await host.start(PID, SLUG, install_key="k1")).state == "running"
+        (target / "node_modules").mkdir(exist_ok=True)
+        assert (await host.start(PID, SLUG, install_key="k1")).state == "running"
+        assert len(installs) == 1
+        assert "npm install skipped" in host.log_tail(PID, SLUG)
+        assert (await host.start(PID, SLUG, install_key="k2")).state == "running"
+        assert len(installs) == 2
+        assert (await host.start(PID, SLUG)).state == "running"
+        assert len(installs) == 3
+        # A start without a key forgets the recorded one.
+        assert (await host.start(PID, SLUG, install_key="k2")).state == "running"
+        assert len(installs) == 4
+    finally:
+        await host.stop(PID, SLUG)

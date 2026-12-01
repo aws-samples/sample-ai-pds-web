@@ -1452,3 +1452,122 @@ def test_resetting_clears_what_the_next_edit_would_read(env):
     assert "handoff/basis.json" in s3.blobs and any(k.startswith("handoff/material/") for k in s3.blobs)
     client.delete("/projects/pkg-reset-basis/handoff")
     assert not any(k.startswith(("handoff/basis.json", "handoff/material/")) for k in s3.blobs)
+
+
+# ---- skill-form bundle (handoff/skill_bundle.py) ----
+
+def _archive(client, pid):
+    zf = zipfile.ZipFile(io.BytesIO(client.get(f"/projects/{pid}/handoff/package/archive").content))
+    return {n: zf.read(n) for n in zf.namelist()}
+
+
+def test_app_form_packages_are_byte_for_byte_unchanged(env, tmp_path, monkeypatch):
+    """No decision and an explicit `app` decision both give exactly the package the code without
+    skill bundles gives: same entries, same bytes."""
+    import aipds.routes.handoff as handoff_routes
+    client, s3, _ = env
+    _seed(client, "pkg-app", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    client.post("/projects/pkg-app/handoff/package")
+    assert _wait_settled(client, "pkg-app")["manifest"]["status"] == "ready"
+    current = _archive(client, "pkg-app")
+
+    async def nothing(*a, **kw):
+        return {}
+    with monkeypatch.context() as m:
+        m.setattr(handoff_routes.skill_bundle, "archive_entries", nothing)
+        without = _archive(client, "pkg-app")
+    assert current == without
+
+    # An explicit app decision, packaged again: still the same files.
+    client.portal.call(s3.put, f"prototypes/{slug}/solution-form.json", json.dumps(
+        {"form": "app", "memo": "화면이 본질", "decided_at": "2026-01-05T09:00:00Z"}))
+    client.post("/projects/pkg-app/handoff/package", json={"fresh": True})
+    assert _wait_settled(client, "pkg-app")["manifest"]["status"] == "ready"
+    assert _archive(client, "pkg-app") == current
+
+
+def test_a_skill_form_prototype_ships_its_bundle(env, tmp_path):
+    client, s3, _ = env
+    _seed(client, "pkg-skill", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    client.portal.call(s3.put, f"prototypes/{slug}/solution-form.json", json.dumps({
+        "form": "ai-tool-with-system", "memo": "문의 이력이 티켓에 남는다",
+        "record_name": "이슈 트래커 · 문의 메모", "target_tools": ["claude"],
+        "decided_at": "2026-01-05T09:00:00Z"}))
+    proto = tmp_path / "pkg-skill" / slug / "prototype"
+    (proto / "skills" / "triage" / "references").mkdir(parents=True)
+    (proto / "skills" / "triage" / "SKILL.md").write_text("---\nname: triage\n---\n", encoding="utf-8")
+    (proto / "skills" / "triage" / "references" / "rules.md").write_text("# 분류 기준 v1\n", encoding="utf-8")
+    (proto / "mcp").mkdir()
+    (proto / "mcp" / "tools.ts").write_text('server.registerTool("add_memo", {})', encoding="utf-8")
+    (proto / ".runtime-home").mkdir()
+    (proto / ".runtime-home" / "tools.json").write_text(json.dumps({"server": "mock", "tools": [
+        {"name": "add_memo", "description": "Write a memo (write).", "inputSchema": {
+            "properties": {"location": {"type": "string"}, "author": {"type": "string"},
+                           "criteriaVersion": {"type": "string"}, "memo": {"type": "string"}}}}]}),
+        encoding="utf-8")
+    client.post("/projects/pkg-skill/handoff/package")
+    body = _wait_settled(client, "pkg-skill")
+    assert body["manifest"]["status"] == "ready"
+    assert "## 프로토타입 형태 (PM)" in body["files"]["decisions.md"]
+    files = _archive(client, "pkg-skill")
+    root = "pkg-skill-handoff/"
+    assert files[root + "skill/triage/SKILL.md"].startswith(b"---\nname: triage")
+    assert files[root + "skill/triage/references/rules.md"] == "# 분류 기준 v1\n".encode()
+    assert "## `add_memo` (쓰기)" in files[root + "mcp-spec.md"].decode()
+    assert "`location`" in files[root + "record-rules.md"].decode()
+    assert "같은 하네스라" in files[root + "fidelity.md"].decode()
+    assert "skill + 모의 MCP로 검증했습니다" in files[root + "README.md"].decode()
+    # Still no prototype source beyond the skills, and no runtime state.
+    assert not any(".runtime-home" in n or "/prototype/" in n for n in files)
+
+
+def test_the_adopted_variant_stands_for_its_spec_in_the_package(env, tmp_path):
+    """Variants (proto/variants.py): the package takes the adopted variant's form and bundle, and
+    the ledger lists every compared variant with whether it was adopted."""
+    client, s3, _ = env
+    _seed(client, "pkg-var", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    vid = f"{slug}~2"
+    client.portal.call(s3.put, f"prototype-variants/{slug}.json", json.dumps({
+        "base": slug, "variants": [{"id": vid, "created_at": "t"}], "adopted": vid,
+        "adopted_reason": "대화로 충분했다", "adopted_at": "t"}))
+    client.portal.call(s3.put, f"prototypes/{vid}/solution-form.json", json.dumps({
+        "form": "ai-tool", "memo": "조회만 한다", "target_tools": ["claude"], "decided_at": "t"}))
+    skills = tmp_path / "pkg-var" / vid / "prototype" / "skills" / "triage"
+    skills.mkdir(parents=True)
+    (skills / "SKILL.md").write_text("---\nname: triage\n---\n", encoding="utf-8")
+    client.post("/projects/pkg-var/handoff/package")
+    body = _wait_settled(client, "pkg-var")
+    ledger = body["files"]["decisions.md"]
+    assert f"| {vid} (채택) | 개인 AI 도구" in ledger
+    assert f"| {slug} (비교, 채택 안 함) | 앱 |" in ledger
+    files = _archive(client, "pkg-var")
+    assert "pkg-var-handoff/skill/triage/SKILL.md" in files
+    assert "pkg-var-handoff/record-rules.md" not in files       # ai-tool has no system of record
+
+
+def test_a_spec_compared_as_variants_needs_an_adoption_before_the_package(env):
+    client, s3, _ = env
+    _seed(client, "pkg-pick", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    reg = {"base": slug, "variants": [{"id": f"{slug}~2", "created_at": "t"}]}
+    client.portal.call(s3.put, f"prototype-variants/{slug}.json", json.dumps(reg))
+    state = client.get("/projects/pkg-pick/handoff/readiness").json()
+    assert state["blockers"] == ["variant_not_adopted"] and state["unadopted"] == [slug]
+    resp = client.post("/projects/pkg-pick/handoff/package")
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["blockers"] == ["variant_not_adopted"]
+    client.portal.call(s3.put, f"prototype-variants/{slug}.json", json.dumps({**reg, "adopted": slug}))
+    state = client.get("/projects/pkg-pick/handoff/readiness").json()
+    assert state["blockers"] == [] and state["unadopted"] == []
+    assert client.post("/projects/pkg-pick/handoff/package").status_code == 202
+    _wait_settled(client, "pkg-pick")
+
+
+def test_specs_without_variants_are_not_held(env):
+    client, _, _ = env
+    _seed(client, "pkg-plain", {p: f"# {p}\n" for p in B})
+    state = client.get("/projects/pkg-plain/handoff/readiness").json()
+    assert state["blockers"] == [] and state["unadopted"] == []

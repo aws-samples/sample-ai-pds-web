@@ -332,7 +332,7 @@ def test_list_state_none(proto_env):
                                    "spec_path": SPEC_KEY,
                                    "state": "none", "port": None,
                                    "session_open": False,
-                                   "preview_stale": False,
+                                   "preview_stale": False, "form": "app", "variant_of": None, "adopted_variant": None, "has_variants": False,
                                    "access_url": None, "host_failed": False, "host_starting": False,
                                    "response_count": 0,
                                    "has_survey": False, "spec_as_built": False,
@@ -1155,7 +1155,7 @@ def test_reset_leaves_the_card_listable_as_none(proto_env, monkeypatch):
                                    "spec_path": SPEC_KEY,
                                    "state": "none", "port": None,
                                    "session_open": False,
-                                   "preview_stale": False,
+                                   "preview_stale": False, "form": "app", "variant_of": None, "adopted_variant": None, "has_variants": False,
                                    "access_url": None, "host_failed": False, "host_starting": False,
                                    "response_count": 0,
                                    "has_survey": False, "spec_as_built": False,
@@ -2751,3 +2751,146 @@ def test_an_oversized_attachment_is_refused(proto_env):
 def test_attaching_needs_an_open_session(proto_env):
     _seed_spec(proto_env["s3"])
     assert _attach("logo.png", _PNG).status_code == 404
+
+
+# ---- solution form (proto/solution_form.py) ----
+
+_FORM_REPLY = json.dumps({
+    "scope": {"value": "task", "evidence": []},
+    "record_system": {"value": "not-needed", "evidence": []},
+    "candidates": [{"form": "ai-tool", "why": "lookup only", "loses": "no dashboard"}]})
+
+
+def _form_agent(monkeypatch, replies):
+    calls = []
+
+    def factory(_pid):
+        async def call(prompt):
+            calls.append(prompt)
+            return replies.pop(0)
+        return call
+    monkeypatch.setattr(app_module, "solution_form_agent_factory", factory)
+    return calls
+
+
+def test_no_form_decision_reads_as_before(proto_env):
+    _seed_spec(proto_env["s3"])
+    body = client.get(f"/projects/{PID}/prototypes/{SLUG}/solution-form").json()
+    assert body == {"decision": None, "suggestion": None, "stale": False, "locked": False,
+                    "building": False}
+
+
+def test_form_suggestion_is_on_request_and_never_decides(proto_env, monkeypatch):
+    _seed_spec(proto_env["s3"])
+    calls = _form_agent(monkeypatch, [_FORM_REPLY])
+    url = f"/projects/{PID}/prototypes/{SLUG}/solution-form"
+    client.get(url)
+    assert calls == []
+    body = client.post(f"{url}/suggest").json()
+    assert body["suggestion"]["candidates"][0]["form"] == "ai-tool"
+    assert body["decision"] is None
+    assert client.post(f"{url}/suggest").status_code == 200
+    assert len(calls) == 1
+
+
+def test_form_decision_is_saved_and_locked_after_a_build(proto_env):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    url = f"/projects/{PID}/prototypes/{SLUG}/solution-form"
+    assert client.put(url, json={"form": "ai-tool"}).status_code == 422   # reason required
+    resp = client.put(url, json={"form": "ai-tool", "memo": "lookup only",
+                                 "target_tools": ["claude"]})
+    assert resp.status_code == 200 and resp.json()["decision"]["form"] == "ai-tool"
+    s3.blobs[f"prototypes/{SLUG}/source/current.json"] = json.dumps({"gen": 1})
+    assert client.get(url).json()["locked"] is True
+    resp = client.put(url, json={"form": "app", "memo": "changed my mind"})
+    assert resp.status_code == 409 and resp.json()["detail"] == "form_locked"
+
+
+def test_form_cannot_change_mid_build(proto_env):
+    _seed_spec(proto_env["s3"])
+    session = FakePrototypeSession()
+    session.status = "building"
+    app_module.proto_sessions[(PID, SLUG)] = session
+    resp = client.put(f"/projects/{PID}/prototypes/{SLUG}/solution-form",
+                      json={"form": "ai-tool", "memo": "x"})
+    assert resp.status_code == 409
+
+
+def test_reset_keeps_the_form_decision_and_frees_the_form(proto_env, monkeypatch):
+    _seed_everything(proto_env, monkeypatch)
+    s3 = proto_env["s3"]
+    s3.blobs[f"prototypes/{SLUG}/solution-form.json"] = json.dumps(
+        {"form": "ai-tool", "memo": "x", "decided_at": "t"})
+    assert client.delete(f"/projects/{PID}/prototypes/{SLUG}").status_code == 204
+    names = {k.split("/", 3)[3] for k in _snapshot_keys(s3)}
+    assert "solution-form.json" in names
+    assert f"prototypes/{SLUG}/solution-form.json" not in s3.blobs
+
+
+def test_preview_activity_is_empty_for_apps_and_lists_skill_conversations(proto_env, tmp_path):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    url = f"/projects/{PID}/prototypes/{SLUG}/preview-activity"
+    assert client.get(url).json() == {"conversations": []}
+    s3.blobs[f"prototypes/{SLUG}/solution-form.json"] = json.dumps(
+        {"form": "ai-tool", "memo": "x", "decided_at": "t"})
+    conv = tmp_path / PID / SLUG / "prototype" / ".runtime-home" / "conversations"
+    conv.mkdir(parents=True)
+    (conv / f"{'b' * 32}.jsonl").write_text(json.dumps({
+        "at": "2026-01-05T09:00:00Z", "user": "SM-1001?", "summary": {
+            "skills": ["return-check"], "toolCalls": 1, "recordWrites": 0}}) + "\n")
+    rows = client.get(url).json()["conversations"]
+    assert rows[0]["turns"] == 1 and rows[0]["skills"] == ["return-check"]
+    assert f"demo-records/{SLUG}/preview-conversations/{'b' * 32}.jsonl" in s3.blobs
+
+
+# ---- variants (proto/variants.py) ----
+
+def test_variants_are_listed_after_their_base_and_unknown_ones_are_404(proto_env):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    base = f"/projects/{PID}/prototypes/{SLUG}"
+    assert client.get(f"/projects/{PID}/prototypes/{SLUG}~2/solution-form").status_code == 404
+    resp = client.post(f"{base}/variants", json={"form": "ai-tool", "memo": "대화로 충분한지"})
+    assert resp.status_code == 201 and resp.json()["id"] == f"{SLUG}~2"
+    cards = client.get(f"/projects/{PID}/prototypes").json()["prototypes"]
+    assert [(c["slug"], c["variant_of"], c["form"]) for c in cards] == [
+        (SLUG, None, "app"), (f"{SLUG}~2", SLUG, "ai-tool")]
+    assert cards[1]["spec_path"] == cards[0]["spec_path"]
+    assert client.get(f"/projects/{PID}/prototypes/{SLUG}~2/solution-form").status_code == 200
+    assert client.get(f"/projects/{PID}/prototypes/{SLUG}~3/solution-form").status_code == 404
+    assert client.get(f"/projects/{PID}/prototypes/{SLUG}~3/survey").status_code == 404
+    # A skill-form variant gets the template cloned right away.
+    assert (proto_env["root"] / PID / f"{SLUG}~2" / "prototype" / "runtime" / "server.mjs").is_file()
+
+
+def test_variant_limits_and_adoption_over_http(proto_env):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    base = f"/projects/{PID}/prototypes/{SLUG}"
+    assert client.post(f"{base}/variants", json={"form": "app", "memo": "x"}).json()["detail"] \
+        == "variant_same_form"
+    client.post(f"{base}/variants", json={"form": "ai-tool", "memo": "x"})
+    client.post(f"{base}/variants", json={"form": "pipeline", "memo": "x"})
+    assert client.post(f"{base}/variants", json={"form": "ai-tool-with-system", "memo": "x"}
+                       ).json()["detail"] == "variant_limit"
+    resp = client.put(f"{base}/variants/adopt", json={"variant": f"{SLUG}~2", "reason": "충분했다"})
+    assert resp.status_code == 200 and resp.json()["adopted"] == f"{SLUG}~2"
+    md = client.get(f"{base}/variants/comparison").json()
+    assert md["name"] == "variant-comparison.md" and md["base_is_adopted"] is False
+    assert "(채택)" in md["markdown"]
+    assert len(client.get(f"{base}/variants").json()["rows"]) == 3
+
+
+def test_deleting_a_variant_resets_it_and_keeps_the_base(proto_env):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    base = f"/projects/{PID}/prototypes/{SLUG}"
+    client.post(f"{base}/variants", json={"form": "ai-tool", "memo": "x"})
+    assert client.delete(f"{base}/variant").status_code == 409
+    assert client.delete(f"{base}~2/variant").status_code == 204
+    assert [c["slug"] for c in client.get(f"/projects/{PID}/prototypes").json()["prototypes"]] \
+        == [SLUG]
+    assert s3.blobs[SPEC_KEY] == "# PROTOTYPE demo"
+    assert not any(k.startswith(f"prototypes/{SLUG}~2/") for k in s3.blobs)

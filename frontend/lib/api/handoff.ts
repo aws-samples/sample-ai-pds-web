@@ -46,6 +46,8 @@ export interface Readiness {
   discovery_document: string | null;
   broken_references: string[];
   blockers: string[];
+  /** Specs built as variants with none adopted yet (blocker `variant_not_adopted`). Absent on older backends. */
+  unadopted?: string[];
 }
 
 /** Supplementary question id. Same as the server's handoff/supplement.QUESTIONS — i18n holds the

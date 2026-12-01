@@ -224,6 +224,7 @@ export default function HandoffPage({ params }: { params: Promise<{ projectId: s
             onSupplement={() => setMode("supplement")}
             onGenerate={() => void generate()}
             onGenerateFresh={() => void generate(false, true)}
+            onOpenPrototypes={() => router.push(`/projects/${projectId}/prototypes`)}
             onViewPackage={() => setMode("package")}
             onReconcile={(draft) =>
               router.push(`/projects/${projectId}/workspace?draft=${encodeURIComponent(draft)}`)}

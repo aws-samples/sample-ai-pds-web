@@ -38,3 +38,12 @@ class BuildSemaphore:
 
     def snapshot(self) -> dict[str, int]:
         return {"active_builds": self._active, "max_builds": self._max}
+
+
+#: Concurrent conversations one skill-form preview serves (proto/skill_runtime.py). Each turn
+#: runs its own CLI plus the mock MCP server, measured at about 380MB together (design §5), so
+#: the default keeps one busy preview under one build session's peak. Over the cap the preview
+#: answers "try again shortly" at once rather than queueing — the same "refuse, don't queue"
+#: choice as builds. Written into the prototype's `runtime/settings.json` on every start.
+PREVIEW_MAX_CONVERSATIONS_DEFAULT = 4
+PREVIEW_MAX_CONVERSATIONS_ENV = "AIPDS_PROTO_PREVIEW_MAX_CONVERSATIONS"

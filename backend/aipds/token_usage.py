@@ -110,8 +110,10 @@ class UsageRecorder:
     """
 
     def __init__(self, s3: S3StoreLike, project_id: str, source: str,
-                 model_id: str | None = None) -> None:
+                 model_id: str | None = None, key: str = USAGE_KEY) -> None:
         self._s3 = s3
+        #: Where the counts go: the project's meter, or one prototype's (proto/variants.py).
+        self._usage_key = key
         self._project_id = project_id
         self._source = source
         self._regional = pricing.is_regional(model_id)
@@ -167,6 +169,16 @@ class UsageRecorder:
             self._add(key, tier, delta, False)
             self._seen[mid] = (key, tier, {f: max(counts[f], counted[f]) for f in counts})
 
+    def add_sdk_usage(self, usage: dict | None, model: str | None = None) -> None:
+        """One Agent SDK turn's aggregate usage (the result message's `usage`), counted as one
+        request. Used for skill preview turns, which run outside this process
+        (proto/skill_runtime.archive)."""
+        if not isinstance(usage, dict):
+            return
+        counts = _sdk_counts(usage)
+        key = self._key(model)
+        self._add(key, pricing.tier_of(key, _prompt_tokens(counts)), counts, True)
+
     def add_converse(self, usage: dict | None) -> None:
         """One Bedrock Converse call's usage (Strands `accumulated_usage`). Used by one-shot calls."""
         if not isinstance(usage, dict):
@@ -209,7 +221,7 @@ class UsageRecorder:
         pending, self._pending = self._pending, {}
         try:
             async with _lock(self._project_id):
-                data = await _load_raw(self._s3)
+                data = await _load_raw(self._s3, self._usage_key)
                 sources = data.setdefault("sources", {})
                 models = sources.setdefault(self._source, {})
                 for (key, tier), counts in pending.items():
@@ -217,7 +229,7 @@ class UsageRecorder:
                     for f, v in counts.items():
                         bucket[f] = int(bucket.get(f, 0)) + v
                 data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                await self._s3.put(USAGE_KEY, json.dumps(data, ensure_ascii=False))
+                await self._s3.put(self._usage_key, json.dumps(data, ensure_ascii=False))
         except Exception:
             _log.exception("token usage write failed: project=%s source=%s",
                            self._project_id, self._source)
@@ -228,15 +240,15 @@ class UsageRecorder:
                     bucket[f] += v
 
 
-async def _load_raw(s3: S3StoreLike) -> dict:
+async def _load_raw(s3: S3StoreLike, key: str = USAGE_KEY) -> dict:
     try:
-        data = json.loads(await s3.get(USAGE_KEY))
+        data = json.loads(await s3.get(key))
     except FileNotFoundError:
         return {"version": 1, "sources": {}}
     if not isinstance(data, dict) or not isinstance(data.get("sources"), dict):
         # A corrupt file would otherwise block every later write. Starting over loses the
         # history, but the log says so, and the alternative is losing everything after it.
-        _log.error("unreadable token usage record; starting over: %s", USAGE_KEY)
+        _log.error("unreadable token usage record; starting over: %s", key)
         return {"version": 1, "sources": {}}
     return data
 
@@ -310,3 +322,34 @@ def summarize(data: dict | None, prices: pricing.PriceTable = pricing.PRICES) ->
         "updated_at": (data or {}).get("updated_at"),
     }
 
+
+
+class TeeRecorder:
+    """Feeds the same SDK messages to several meters — the project's and one prototype's."""
+
+    def __init__(self, *recorders: UsageRecorder) -> None:
+        self._recorders = recorders
+
+    def observe(self, msg: Any) -> None:
+        for r in self._recorders:
+            r.observe(msg)
+
+    def add_sdk_usage(self, usage: dict | None, model: str | None = None) -> None:
+        for r in self._recorders:
+            r.add_sdk_usage(usage, model)
+
+    def add_converse(self, usage: dict | None) -> None:
+        for r in self._recorders:
+            r.add_converse(usage)
+
+    def flush_soon(self) -> None:
+        for r in self._recorders:
+            r.flush_soon()
+
+    async def wait(self) -> None:
+        for r in self._recorders:
+            await r.wait()
+
+    async def flush(self) -> None:
+        for r in self._recorders:
+            await r.flush()
