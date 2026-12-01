@@ -1376,11 +1376,12 @@ _START_PROMPT = {
 #: instructions and criteria that Requirements Analysis reads, not something to ship as is.
 _START_SKILL = {
     "ko": (" 프로토타입 중 앱이 아니라 AI 도구 형태(skill과 연결할 도구)로 검증한 것이 있습니다{list}. 검증한 skill은 "
-           "{sk}skill/, 연결할 도구는 {sk}mcp-spec.md, 기록 규칙은 {sk}record-rules.md(있는 경우), 검증 환경과 "
+           "{sk}skill/, 연결할 도구는 {sk}mcp-spec.md(있는 경우), 기록 규칙은 {sk}record-rules.md(있는 경우), 검증 환경과 "
            "실제 도구의 차이는 {sk}fidelity.md에 있으니 요구사항 분석에서 함께 읽어 주세요. mcp-spec.md에서 "
            "비워 둔 접속 대상과 권한은 추측으로 채우지 말고 먼저 질문해 주세요."),
     "en": (" Some prototypes were validated as an AI tool (skills and the tools they connect to) rather than an "
-           "app{list}. The validated skills are in {sk}skill/, the tools to connect in {sk}mcp-spec.md, the "
+           "app{list}. The validated skills are in {sk}skill/, the tools to connect in {sk}mcp-spec.md (where "
+           "there is one), the "
            "recording rules in {sk}record-rules.md (where there is one) and how validation differs from the "
            "real tools in {sk}fidelity.md; read them in Requirements Analysis too. Do not guess the targets and "
            "permissions left blank in mcp-spec.md; ask first."),
@@ -1486,20 +1487,20 @@ _PROJECT_RULES_SKILL = {
     "ko": {
         "forbidden": [
             "NEVER {sk}skill/을 요구사항 분석 없이 그대로 배포하지 않는다. 검증한 지침과 기준을 담은 자료이며, {sk}fidelity.md에 적힌 검증 환경과의 차이는 대상 AI 도구에서 다시 확인한다. (handoff)",
-            "NEVER {sk}mcp-spec.md에서 비워 둔 접속 대상·인증·권한을 추측으로 채우지 않는다. 개발팀이 정하고, 정할 수 없으면 PM에게 묻는다. (handoff)",
+            "NEVER {sk}mcp-spec.md가 있으면 거기서 비워 둔 접속 대상·인증·권한을 추측으로 채우지 않는다. 개발팀이 정하고, 정할 수 없으면 PM에게 묻는다. (handoff)",
         ],
         "mandated": [
-            "ALWAYS AI 도구 형태로 검증한 기능은 {sk}skill/의 지침·기준과 {sk}mcp-spec.md의 도구를 요구사항의 근거로 삼는다. mcp-spec.md의 도구를 실제 시스템에 잇는 일은 요구사항이 요청한 외부 연동이다. (handoff)",
+            "ALWAYS AI 도구 형태로 검증한 기능은 {sk}skill/의 지침·기준과 {sk}mcp-spec.md의 도구(있는 경우)를 요구사항의 근거로 삼는다. mcp-spec.md의 도구를 실제 시스템에 잇는 일은 요구사항이 요청한 외부 연동이다. (handoff)",
             "ALWAYS {sk}record-rules.md가 있으면 \"(입력에 없음 — 정해야 함)\"인 항목은 설계에 들어가기 전에 PM에게 묻는다. (handoff)",
         ],
     },
     "en": {
         "forbidden": [
             "NEVER ship {sk}skill/ as is without Requirements Analysis. It holds the validated instructions and criteria; check the differences from validation listed in {sk}fidelity.md again in the target AI tool. (handoff)",
-            "NEVER guess the targets, authentication and permissions left blank in {sk}mcp-spec.md; the team sets them, and asks the PM when it cannot. (handoff)",
+            "NEVER guess the targets, authentication and permissions left blank in {sk}mcp-spec.md, where there is one; the team sets them, and asks the PM when it cannot. (handoff)",
         ],
         "mandated": [
-            "ALWAYS base the requirements of a feature validated as an AI tool on the instructions and criteria in {sk}skill/ and the tools in {sk}mcp-spec.md; connecting those tools to the real system is an integration the requirements ask for. (handoff)",
+            "ALWAYS base the requirements of a feature validated as an AI tool on the instructions and criteria in {sk}skill/ and the tools in {sk}mcp-spec.md (where there is one); connecting those tools to the real system is an integration the requirements ask for. (handoff)",
             "ALWAYS ask the PM, before any design, about every item marked \"(not in the input — to be decided)\" in {sk}record-rules.md, where there is one. (handoff)",
         ],
     },
@@ -1561,8 +1562,10 @@ _README_SKILL = {
            "- `skill/` — 검증한 skill. 지침과 판단 기준이 검증된 모양 그대로 들어 있습니다. 요구사항 분석의 근거 자료이며,\n"
            "  분석 없이 그대로 배포하지 않습니다.\n"
            "- `mcp-spec.md` — 실제 시스템에 연결할 도구의 이름, 읽기/쓰기, 입력. 접속 대상과 권한은 개발팀이 채웁니다.\n"
+           "  연결할 도구 없이 검증한 프로토타입에는 없습니다.\n"
            "- `record-rules.md` — (기존 시스템에 남기는 경우만) 무엇을 어디에, 누구 이름으로, 어떤 기준 버전으로 남기는지.\n"
-           "- `fidelity.md` — 검증 환경과 실제 AI 도구의 차이. 대상 도구에서 다시 확인할 것입니다.\n\n"
+           "- `fidelity.md` — 검증 환경과 실제 AI 도구의 차이, 시연에서 판정한 skill 호출 결과. 대상 도구에서 다시\n"
+           "  확인할 것입니다.\n\n"
            "`start-prompt.md`의 요청과 `project-rules.md`가 이 파일들을 함께 읽게 합니다.\n"),
     "en": ("\n## Prototypes validated as an AI tool\n\n"
            "Some prototypes were validated as skills with mock tool connections rather than an app. Their files are "
@@ -1570,10 +1573,11 @@ _README_SKILL = {
            "- `skill/` — the validated skills: instructions and criteria in the shape validation confirmed. Material for\n"
            "  Requirements Analysis, not something to ship as is.\n"
            "- `mcp-spec.md` — the tools to connect to the real system: name, read or write, input. The team fills in where\n"
-           "  to connect and with which permissions.\n"
+           "  to connect and with which permissions. Absent for a prototype validated with no tool connection.\n"
            "- `record-rules.md` — (for an existing system only) what is recorded where, under whose name and with which\n"
            "  criteria version.\n"
-           "- `fidelity.md` — how validation differs from the real AI tools: what to check again in the target tool.\n\n"
+           "- `fidelity.md` — how validation differs from the real AI tools, and the skill calls judged in the demos:\n"
+           "  what to check again in the target tool.\n\n"
            "The requests in `start-prompt.md` and `project-rules.md` have these files read too.\n"),
 }
 

@@ -878,8 +878,10 @@ def test_a_skill_form_bundle_shows_in_the_tab_and_the_fixed_files_point_at_it(en
 def test_the_bundle_folders_are_read_back_from_the_bundle():
     from aipds.routes import handoff as handoff_route
     assert handoff_route._skill_dirs({}) == []
-    assert handoff_route._skill_dirs({"mcp-spec.md": b"", "skill/a/SKILL.md": b""}) == [""]
-    assert handoff_route._skill_dirs({"b/mcp-spec.md": b"", "a/mcp-spec.md": b"", "a/skill/x.md": b""}) == ["a/", "b/"]
+    assert handoff_route._skill_dirs({"fidelity.md": b"", "skill/a/SKILL.md": b""}) == [""]
+    assert handoff_route._skill_dirs({"b/fidelity.md": b"", "a/fidelity.md": b"", "a/mcp-spec.md": b""}) == ["a/", "b/"]
+    # A prototype with no tool connection has no mcp-spec.md, and still counts.
+    assert handoff_route._skill_dirs({"a/fidelity.md": b"", "b/fidelity.md": b"", "b/mcp-spec.md": b""}) == ["a/", "b/"]
 
 
 def test_the_brand_guide_a_prototype_applied_goes_into_the_zip_as_reference(env, tmp_path):
@@ -1593,6 +1595,35 @@ def test_a_skill_form_prototype_ships_its_bundle(env, tmp_path):
     assert "./pkg-skill-handoff/skill/" in files[root + "project-rules.md"].decode()
     # Still no prototype source beyond the skills, and no runtime state.
     assert not any(".runtime-home" in n or "/prototype/" in n for n in files)
+
+
+def test_a_skill_form_with_no_tools_ships_no_mcp_spec_and_carries_the_judged_calls(env, tmp_path):
+    client, s3, _ = env
+    _seed(client, "pkg-notool", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    client.portal.call(s3.put, f"prototypes/{slug}/solution-form.json", json.dumps({
+        "form": "ai-tool", "no_tools": True, "memo": "문의 내용은 사용자가 붙여 넣는다",
+        "target_tools": ["claude"], "decided_at": "2026-01-05T09:00:00Z"}))
+    client.portal.call(s3.put, f"demo-records/{slug}/20260105T090000Z-aaaaaa.json", json.dumps({
+        "id": "20260105T090000Z-aaaaaa", "at": "2026-01-05T09:00:00Z", "gen": 1,
+        "participants": [{"role": "상담원", "count": 2}], "notes": "",
+        "tasks": [{"task": "문의 분류하기", "outcome": "done", "note": "",
+                   "expected_skill": "triage", "invoked_skills": ["triage"], "skill_call": "right"}]}))
+    proto = tmp_path / "pkg-notool" / slug / "prototype"
+    (proto / "skills" / "triage").mkdir(parents=True)
+    (proto / "skills" / "triage" / "SKILL.md").write_text("---\nname: triage\n---\n", encoding="utf-8")
+    client.post("/projects/pkg-notool/handoff/package")
+    body = _wait_settled(client, "pkg-notool")
+    assert "개인 AI 도구 (skill만, 연결할 도구 없음)" in body["files"]["decisions.md"]
+    assert "mcp-spec.md" not in body["files"] and "fidelity.md" in body["files"]
+    files = _archive(client, "pkg-notool")
+    root = "pkg-notool-handoff/"
+    assert root + "mcp-spec.md" not in files and root + "skill/triage/SKILL.md" in files
+    fidelity = files[root + "fidelity.md"].decode()
+    assert "연결할 도구 없이 검증하기로 했습니다" in fidelity
+    assert "판정한 과업 1개 중 1개에서 호출이 맞았습니다" in fidelity
+    # The start prompt still points at the bundle, which has no tool spec to read.
+    assert "./pkg-notool-handoff/skill/" in files[root + "start-prompt.md"].decode()
 
 
 def test_the_adopted_variant_stands_for_its_spec_in_the_package(env, tmp_path):

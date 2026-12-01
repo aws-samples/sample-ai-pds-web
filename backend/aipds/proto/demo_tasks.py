@@ -61,6 +61,10 @@ class SuggestedTask(BaseModel):
     task: str = Field(min_length=1, max_length=200)
     #: Which pain point or hypothesis the task checks ("" when the model named none).
     validates: str = Field(default="", max_length=120)
+    #: Skill forms: the skill this request should invoke, "" for a request no skill should take
+    #: (demo_notes.TaskResult.expected_skill), None when not suggested. A candidate like the task:
+    #: the person recording the demo can change it.
+    expected_skill: str | None = Field(default=None, max_length=80)
 
 
 class Suggestion(BaseModel):
@@ -86,6 +90,8 @@ class Inputs(BaseModel):
     #: The deliverable form (proto/solution_form.py); "app" without a decision.
     form: str = "app"
     record_name: str = ""
+    #: `ai-tool` validated with no tool connection (solution_form.Decision.no_tools).
+    no_tools: bool = False
 
     def key(self) -> str:
         h = hashlib.sha256()
@@ -96,6 +102,8 @@ class Inputs(BaseModel):
         # every app prototype's) keep their key and are not marked stale.
         if self.form != "app":
             h.update(f"form:{self.form}:{self.record_name}".encode("utf-8"))
+        if self.no_tools:
+            h.update(b"no-tools")
         return h.hexdigest()[:32]
 
 
@@ -129,6 +137,7 @@ async def gather(s3, slug: str) -> Inputs | None:
         pain_points=await inputs.pain_points(s3),
         form=decided.form if decided is not None else "app",
         record_name=decided.record_name if decided is not None else "",
+        no_tools=decided.no_tools if decided is not None else False,
     )
 
 
@@ -252,9 +261,17 @@ _FORM_SECTION = {
                                 "쓴다. **연속성을 확인하는 과업을 하나 이상 넣는다**(예: \"지난 판정 결과를 "
                                 "불러와 이어서 판단하기\"): 앞 참여자나 앞 과업이 남긴 기록을 다음 과업이 "
                                 "이어받는지, 결과가 기록처에 남는지가 관찰 대상이다."),
+        "no_tools": ("결과물 형태(PM 결정): 개인 AI 도구, 연결할 도구 없음 — 앱 화면이 아니라 사용자의 AI "
+                     "도구에서 쓰는 skill이고, 입력은 모두 참여자가 대화나 첨부로 준다. 과업은 참여자가 "
+                     "채팅으로 요청할 일로, 참여자가 건넬 수 있는 자료로 쓴다. 조회·기록은 시키지 않는다. "
+                     "기대한 요청에 skill이 불리는지가 관찰 대상이다."),
         "pipeline": ("결과물 형태(PM 결정): 파이프라인 대상 — 실제로는 사람이 대화로 다루지 않는 대량 처리다. "
                      "과업은 판정 로직(규칙, 임계값, 분류)이 맞는지 확인하는 일로 쓴다."),
         "record_default": "기록처",
+        "skills": ("이 프로토타입의 skill 목록(이름: 언제 불리는지를 정하는 description):\n{catalog}\n"
+                   "과업마다 `expected_skill`에 그 요청에 불려야 할 skill 이름을 위 목록에서 그대로 적는다. "
+                   "**skill이 맡지 않는 요청 과업을 하나 넣고** 그 과업의 `expected_skill`은 빈 문자열로 둔다"
+                   "(엉뚱한 요청에 skill이 불리는지 보는 과업). 출력의 각 과업 객체에 `expected_skill`을 넣는다."),
     },
     "en": {
         "ai-tool": ("Deliverable form (PM's decision): personal AI tool — not an app screen but a skill "
@@ -268,16 +285,27 @@ _FORM_SECTION = {
                                 "from it\"): what is observed is whether a later task picks up the record "
                                 "an earlier participant or task left, and whether results land in the "
                                 "system of record."),
+        "no_tools": ("Deliverable form (PM's decision): personal AI tool with no tool connection — "
+                     "skills used in the users' AI tool, with every input coming from the participant "
+                     "in chat or as an attachment. Write tasks as chat requests built on material a "
+                     "participant can hand over; do not ask for lookups or records. What is observed "
+                     "is whether the skill is invoked for the request."),
         "pipeline": ("Deliverable form (PM's decision): pipeline candidate — in reality a bulk process "
                      "people do not handle in conversation. Write tasks that check the decision logic "
                      "(rules, thresholds, classifications)."),
         "record_default": "the system of record",
+        "skills": ("This prototype's skills (name: the description that decides when it is invoked):\n"
+                   "{catalog}\nFor each task, put in `expected_skill` the name, exactly as listed, of the "
+                   "skill that request should invoke. **Include one task the skills do not cover** and "
+                   "leave its `expected_skill` an empty string (it checks that no skill is invoked for an "
+                   "off-scope request). Add `expected_skill` to every task object in the output."),
     },
 }
 
 
-def build_prompt(docs: Inputs, language: str = "ko") -> str:
-    """The suggestion prompt. Only the documents that exist get a section."""
+def build_prompt(docs: Inputs, language: str = "ko", skills: list[dict] | None = None) -> str:
+    """The suggestion prompt. Only the documents that exist get a section. `skills`
+    (skill_runtime.skill_catalog) adds the expected-skill instructions for a skill form."""
     lang = language if language in _PROMPTS else "ko"
     prompt = _PROMPTS[lang].format(spec=docs.spec)
     labels = _SECTIONS[lang]
@@ -285,10 +313,14 @@ def build_prompt(docs: Inputs, language: str = "ko") -> str:
         text = getattr(docs, field)
         if text:
             prompt += f"\n{labels[field]}:\n---\n{text}\n---\n"
-    form_text = _FORM_SECTION[lang].get(docs.form)
+    no_tools = docs.no_tools and docs.form == "ai-tool"
+    form_text = _FORM_SECTION[lang]["no_tools"] if no_tools else _FORM_SECTION[lang].get(docs.form)
     if form_text:
         record = docs.record_name.strip() or _FORM_SECTION[lang]["record_default"]
         prompt += "\n" + form_text.replace("{record}", record) + "\n"
+    if skills and docs.form in ("ai-tool", "ai-tool-with-system"):
+        listed = "\n".join(f"- {sk['name']}: {sk['description']}" for sk in skills)
+        prompt += "\n" + _FORM_SECTION[lang]["skills"].replace("{catalog}", listed) + "\n"
     return prompt
 
 
@@ -301,8 +333,11 @@ def _extract_json(reply: str) -> dict:
     return json.loads(candidate[start:end + 1])
 
 
-def parse_reply(reply: str) -> tuple[str, list[SuggestedTask]]:
-    """(hypothesis, tasks). Malformed items are dropped; no usable task at all raises."""
+def parse_reply(reply: str, skills: list[dict] | None = None) -> tuple[str, list[SuggestedTask]]:
+    """(hypothesis, tasks). Malformed items are dropped; no usable task at all raises. With
+    `skills`, an `expected_skill` is kept only when it is one of their names or "" — a name the
+    model made up is dropped to None (not checked), never kept as an expectation."""
+    names = {sk["name"] for sk in skills or []}
     data = _extract_json(reply)
     tasks: list[SuggestedTask] = []
     seen: set[str] = set()
@@ -315,7 +350,11 @@ def parse_reply(reply: str) -> tuple[str, list[SuggestedTask]]:
         seen.add(text)
         validates = item.get("validates")
         validates = " ".join(validates.split())[:120] if isinstance(validates, str) else ""
-        tasks.append(SuggestedTask(task=text, validates=validates))
+        expected = item.get("expected_skill")
+        expected = expected.strip() if isinstance(expected, str) and names else None
+        if expected is not None and expected and expected not in names:
+            expected = None
+        tasks.append(SuggestedTask(task=text, validates=validates, expected_skill=expected))
     if len(tasks) < MIN_TASKS:
         raise ValueError("no usable task in reply")
     hypothesis = data.get("hypothesis")
@@ -339,7 +378,7 @@ def _lock(project_id: str, slug: str) -> asyncio.Lock:
 
 async def suggest(s3, slug: str, agent, *, project_id: str, language: str,
                   refresh: bool = False, now: datetime | None = None,
-                  attempts: int = 2) -> Suggestion | None:
+                  attempts: int = 2, skills: list[dict] | None = None) -> Suggestion | None:
     """The suggestion for the current documents, generating it if needed.
 
     Without `refresh`, an existing entry for the same documents is returned as is — that is
@@ -357,12 +396,12 @@ async def suggest(s3, slug: str, agent, *, project_id: str, language: str,
                 if entry.key == key:
                     return entry
 
-        prompt = build_prompt(docs, language)
+        prompt = build_prompt(docs, language, skills)
         last_error: Exception | None = None
         for attempt in range(attempts):
             reply = await agent(prompt)
             try:
-                hypothesis, tasks = parse_reply(reply)
+                hypothesis, tasks = parse_reply(reply, skills if docs.form in ("ai-tool", "ai-tool-with-system") else None)
                 break
             except Exception as exc:  # noqa: BLE001 — retry on any malformed reply
                 last_error = exc

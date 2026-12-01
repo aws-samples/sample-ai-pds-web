@@ -192,3 +192,13 @@ def test_english_prompts_exist_for_every_form():
     for form in ("ai-tool", "ai-tool-with-system", "pipeline"):
         assert prompts.form_note("en", form)
     assert prompts.form_note("ko", "app") == ""
+
+
+def test_no_tools_drops_the_mock_mcp_from_the_build_instructions():
+    for language, mock in (("ko", "모의 MCP 도구"), ("en", "mock MCP tools")):
+        note = prompts.form_note(language, "ai-tool", no_tools=True)
+        assert "prototype/mcp/" in note and ("만들지 마" in note or "Do not write" in note)
+        plan = prompts.skill_plan_prompt(language, spec_key="s.md", form_note=note, no_tools=True)
+        assert mock not in plan
+        assert ("skill만" in plan) or ("skills only" in plan)
+        assert mock in prompts.skill_plan_prompt(language, spec_key="s.md", form_note="")

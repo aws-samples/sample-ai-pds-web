@@ -30,7 +30,7 @@ import re
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from aipds import work_context as work_context_mod
 from aipds.proto import layout
@@ -79,6 +79,17 @@ class Decision(BaseModel):
     #: The PM's one-line reason. Required: the decision is theirs, and the reason is what the
     #: ledger carries to development.
     memo: str = Field(min_length=1, max_length=300)
+    #: `ai-tool` only: validate the skills with no tool connection at all, because every input
+    #: comes from the user in chat or as an attachment. The PM ticks it — the build never drops the
+    #: mock MCP on its own, since data access is the first thing real work runs into. Locked with
+    #: the form once there is build history.
+    no_tools: bool = False
+
+    @model_validator(mode="after")
+    def _no_tools_only_for_a_personal_ai_tool(self) -> "Decision":
+        if self.no_tools and self.form != "ai-tool":
+            raise ValueError("no_tools is only for the ai-tool form")
+        return self
 
 
 class SolutionForm(Decision):
@@ -128,12 +139,14 @@ class Locked(Exception):
 
 
 async def save(s3, slug: str, decision: Decision, *, now: datetime | None = None) -> SolutionForm:
-    """Store the decision. Raises `Locked` when the form changes on a prototype with build history
-    (the other fields, such as the record name or the memo, can still be edited)."""
+    """Store the decision. Raises `Locked` when the form (or `no_tools`) changes on a prototype with
+    build history (the other fields, such as the record name or the memo, can still be edited)."""
     current = await load(s3, slug)
     # Without a decision, existing builds are app builds (today's behaviour).
     built_as = current.form if current is not None else "app"
-    if decision.form != built_as and await has_build_history(s3, slug):
+    built_without_tools = current.no_tools if current is not None else False
+    if ((decision.form != built_as or decision.no_tools != built_without_tools)
+            and await has_build_history(s3, slug)):
         raise Locked(slug)
     record = SolutionForm(**{**decision.model_dump(),
                              "record_name": decision.record_name.strip(),

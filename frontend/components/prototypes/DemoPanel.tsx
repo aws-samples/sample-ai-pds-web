@@ -12,12 +12,17 @@
 // costs no model call. They are candidates to tick, not pre-filled rows, and a task's outcome
 // starts unpicked: a default of "done" would be saved unchecked in a busy workshop and read by
 // Step 6 as evidence.
+//
+// Skill forms add one check per task: which skill the request should invoke (or none, for a
+// request outside the skills' scope), the preview conversation it ran in, and whether the call was
+// right. The panel shows the expected and the actual side by side; the judgment is the person's —
+// a different skill may still have been the right call — and starts unpicked like the outcome.
 import { useCallback, useEffect, useState } from "react";
 import {
   addDemoRecord, deleteDemoRecord, getDemoTasks, getPreviewActivity, listDemoRecords,
   suggestDemoTasks, sumPreview,
   type DemoOutcome, type DemoParticipant, type DemoRecord, type DemoTask, type DemoTasksView,
-  type PreviewConversation, type PreviewSummary, type SuggestedTask,
+  type PreviewConversation, type PreviewSummary, type SkillCall, type SkillInfo, type SuggestedTask,
 } from "@/lib/api/demoRecords";
 import { useT } from "@/lib/i18n/provider";
 
@@ -27,7 +32,15 @@ type ParticipantDraft = { role: string; count: string };
 const EMPTY_PARTICIPANT: ParticipantDraft = { role: "", count: "1" };
 // `suggested` ties a row to the suggestion it came from, so its checkbox stays ticked after the
 // wording is edited; `outcome: ""` is "not picked yet".
-type TaskDraft = Omit<DemoTask, "outcome"> & { outcome: DemoOutcome | ""; suggested?: string };
+// `conversation` is the preview conversation linked to the row (skill forms); its skills become
+// `invoked_skills` on save.
+type TaskDraft = Omit<DemoTask, "outcome"> & {
+  outcome: DemoOutcome | ""; suggested?: string; conversation?: string;
+};
+/** Select values for the expected skill: not checked, and "no skill should be invoked". */
+const UNSET = "__unset";
+const NONE = "__none";
+const SKILL_CALLS: SkillCall[] = ["right", "wrong"];
 const EMPTY_TASK: TaskDraft = { task: "", outcome: "", note: "" };
 /** How often to look again while a build session blocks suggesting. */
 const BUILD_POLL_MS = 15_000;
@@ -123,7 +136,8 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged, form }
   const isPicked = (s: SuggestedTask) => tasks.some((x) => x.suggested === s.task);
 
   function rowFor(s: SuggestedTask): TaskDraft {
-    return { task: s.task, outcome: "", note: "", validates: s.validates, suggested: s.task };
+    return { task: s.task, outcome: "", note: "", validates: s.validates, suggested: s.task,
+             ...(skillForm ? { expected_skill: s.expected_skill ?? null } : {}) };
   }
 
   function addSuggested(list: SuggestedTask[]) {
@@ -150,9 +164,29 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged, form }
     .map((x) => ({ ...x, task: x.task.trim(), note: x.note.trim() }))
     .filter((x) => x.task);
   const outcomeMissing = typedTasks.some((x) => !x.outcome);
-  const filledTasks: DemoTask[] = typedTasks.map(({ suggested: _s, validates, ...x }) => ({
-    ...x, outcome: x.outcome as DemoOutcome, ...(validates ? { validates } : {}),
-  }));
+  const catalog: SkillInfo[] = suggest?.skills ?? [];
+  const invokedFor = (x: TaskDraft): string[] | null => {
+    const row = x.conversation ? (activity ?? []).find((r) => r.id === x.conversation) : undefined;
+    return row ? row.skills : null;
+  };
+  // A linked conversation with an expectation is a check someone watched: it needs their judgment.
+  const judgmentMissing = skillForm && typedTasks.some((x) =>
+    x.expected_skill != null && invokedFor(x) !== null && !x.skill_call);
+  const filledTasks: DemoTask[] = typedTasks.map((
+    { suggested: _s, conversation: _c, validates, expected_skill, skill_call, invoked_skills: _i, ...x },
+    i) => {
+    const checked = skillForm && expected_skill != null;
+    const invoked = checked ? invokedFor(typedTasks[i]) : null;
+    return {
+      ...x, outcome: x.outcome as DemoOutcome, ...(validates ? { validates } : {}),
+      ...(checked ? { expected_skill, ...(invoked !== null ? { invoked_skills: invoked } : {}),
+                      ...(skill_call ? { skill_call } : {}) } : {}),
+    };
+  });
+
+  function setTask(i: number, patch: Partial<TaskDraft>) {
+    setTasks(tasks.map((q, j) => (j === i ? { ...q, ...patch } : q)));
+  }
 
   async function handleSave() {
     setBusy(true);
@@ -223,6 +257,13 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged, form }
                 </p>
               )}
               {r.preview && <p className="text-slate-500">{previewLine(t, r.preview)}</p>}
+              {r.tasks.some((x) => x.skill_call) && (
+                <p className="text-slate-500">
+                  {t("demo.skill.tally")
+                    .replace("{right}", String(r.tasks.filter((x) => x.skill_call === "right").length))
+                    .replace("{wrong}", String(r.tasks.filter((x) => x.skill_call === "wrong").length))}
+                </p>
+              )}
             </li>
           ))}
         </ul>
@@ -285,8 +326,13 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged, form }
                        aria-label={t("demo.note")} placeholder={t("demo.notePlaceholder")}
                        onChange={(e) => setTasks(tasks.map((q, j) =>
                          j === i ? { ...q, note: e.target.value } : q))} />
+                {skillForm && (
+                  <SkillCheck task={x} catalog={catalog} activity={activity}
+                              invoked={invokedFor(x)} onChange={(patch) => setTask(i, patch)} />
+                )}
               </div>
             ))}
+            {skillForm && <p className="text-[11px] text-slate-500">{t("demo.skill.hint")}</p>}
             <button type="button" className={smallButton}
                     onClick={() => setTasks([...tasks, { ...EMPTY_TASK }])}>
               {t("demo.addTask")}
@@ -331,14 +377,78 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged, form }
           {outcomeMissing && (
             <p className="text-xs text-amber-700">{t("demo.outcomeMissing")}</p>
           )}
+          {judgmentMissing && (
+            <p className="text-xs text-amber-700">{t("demo.skill.judgeMissing")}</p>
+          )}
           <button type="button" onClick={() => void handleSave()}
-                  disabled={busy || filledParticipants.length === 0 || outcomeMissing}
+                  disabled={busy || filledParticipants.length === 0 || outcomeMissing || judgmentMissing}
                   className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-medium disabled:opacity-50">
             {busy ? t("demo.saving") : t("demo.save")}
           </button>
         </div>
       )}
     </section>
+  );
+}
+
+/** One task's skill check: expected skill, the conversation it ran in, what was invoked, the judgment. */
+function SkillCheck({ task, catalog, activity, invoked, onChange }: {
+  task: TaskDraft;
+  catalog: SkillInfo[];
+  activity: PreviewConversation[] | null;
+  invoked: string[] | null;
+  onChange: (patch: Partial<TaskDraft>) => void;
+}) {
+  const t = useT();
+  const expected = task.expected_skill;
+  const value = expected == null ? UNSET : expected === "" ? NONE : expected;
+  // A suggestion may name a skill that has since been renamed: keep it selectable.
+  const names = catalog.map((s) => s.name);
+  if (expected && !names.includes(expected)) names.push(expected);
+  return (
+    <div className="basis-full flex flex-wrap items-center gap-2 pl-1 text-[11px] text-slate-600"
+         data-testid="skill-check">
+      <label className="flex items-center gap-1">
+        {t("demo.skill.expected")}
+        <select className={input} value={value} aria-label={t("demo.skill.expected")}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  onChange({ expected_skill: v === UNSET ? null : v === NONE ? "" : v,
+                             ...(v === UNSET ? { skill_call: null } : {}) });
+                }}>
+          <option value={UNSET}>{t("demo.skill.unset")}</option>
+          <option value={NONE}>{t("demo.skill.none")}</option>
+          {names.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      {expected != null && (activity ? (
+        <label className="flex items-center gap-1">
+          {t("demo.skill.conversation")}
+          <select className={`${input} max-w-56`} value={task.conversation ?? ""}
+                  aria-label={t("demo.skill.conversation")}
+                  onChange={(e) => onChange({ conversation: e.target.value || undefined })}>
+            <option value="">{t("demo.skill.noConversation")}</option>
+            {activity.map((r) => (
+              <option key={r.id} value={r.id}>
+                {(r.last_at ?? "").replace("T", " ").slice(0, 16)} · {r.first_request}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : <span className="text-slate-400">{t("demo.skill.loadHint")}</span>)}
+      {expected != null && invoked !== null && (
+        <span>
+          {t("demo.skill.actual")}: {invoked.length ? invoked.join(", ") : t("demo.preview.noSkill")}
+        </span>
+      )}
+      {expected != null && (
+        <select className={input} value={task.skill_call ?? ""} aria-label={t("demo.skill.judge")}
+                onChange={(e) => onChange({ skill_call: (e.target.value || null) as SkillCall | null })}>
+          <option value="">{t("demo.skill.judgePick")}</option>
+          {SKILL_CALLS.map((c) => <option key={c} value={c}>{t(`demo.skill.${c}`)}</option>)}
+        </select>
+      )}
+    </div>
   );
 }
 
@@ -433,6 +543,11 @@ function SuggestionBox({
                     {s.task}
                     {s.validates && (
                       <span className="ml-1.5 text-[11px] text-violet-700">· {s.validates}</span>
+                    )}
+                    {s.expected_skill != null && (
+                      <span className="ml-1.5 text-[11px] text-slate-500">
+                        · {t("demo.skill.expected")}: {s.expected_skill || t("demo.skill.none")}
+                      </span>
                     )}
                   </span>
                 </label>

@@ -1070,13 +1070,17 @@ _FORM_NAMES = {
 }
 
 
-def form_note(language: str, form: str, *, record_name: str = "") -> str:
+def form_note(language: str, form: str, *, record_name: str = "", no_tools: bool = False) -> str:
     """What the PM decided the prototype is, appended to the opening turn. Only for forms
-    other than `app` — an app build's prompts stay exactly what they were."""
+    other than `app` — an app build's prompts stay exactly what they were. `no_tools`: an
+    `ai-tool` the PM decided to validate with no tool connection (solution_form.Decision)."""
     lang = _lang(language)
     name = _FORM_NAMES[lang].get(form)
     if name is None:
         return ""
+    if no_tools and form == "ai-tool":
+        name = ("personal AI tool (skills only, no tool connection)" if lang == "en"
+                else "개인 AI 도구 (skill만, 연결할 도구 없음)")
     if form == "pipeline":
         if lang == "en":
             return ("\n\nThe PM decided this prototype's deliverable form: **pipeline candidate**. "
@@ -1097,6 +1101,12 @@ def form_note(language: str, form: str, *, record_name: str = "") -> str:
         if form == "ai-tool-with-system":
             text += ("The mock MCP **must have a write tool** whose input states what is written, "
                      "where, under whose name and with which criteria version.\n")
+        if no_tools:
+            text += ("The PM decided to validate it **with no tool connection**: every input comes "
+                     "from the user in chat or as an attachment. Do not write `prototype/mcp/` — no "
+                     "mock MCP and no seed data; the skills do all the work. If the spec needs data "
+                     "the user cannot hand over (lookups, history, records), tell the PM before "
+                     "building: the form decision needs another look.\n")
         if record:
             text += f"The system of record is called \"{record}\"; use it as `recordName`.\n"
         return text
@@ -1108,6 +1118,11 @@ def form_note(language: str, form: str, *, record_name: str = "") -> str:
     if form == "ai-tool-with-system":
         text += ("모의 MCP에는 **쓰기 도구가 반드시 있어야 해.** 무엇을, 어느 위치에, 누구 이름으로, "
                  "어떤 기준 버전으로 남기는지가 도구 입력에 드러나야 해.\n")
+    if no_tools:
+        text += ("PM은 이 프로토타입을 **연결할 도구 없이** 검증하기로 했어. 입력은 모두 사용자가 대화나 "
+                 "첨부로 준다. `prototype/mcp/`는 만들지 마. 모의 MCP도 표본 데이터도 없이 skill이 모든 "
+                 "일을 해. 명세에 사용자가 건넬 수 없는 데이터(조회, 이력, 기록)가 필요하면 만들기 전에 "
+                 "PM에게 알려줘. 형태 결정을 다시 봐야 해.\n")
     if record:
         text += f"기록처 이름은 \"{record}\"야. `recordName`에 이 이름을 써줘.\n"
     return text
@@ -1117,11 +1132,11 @@ def skill_plan_prompt(language: str, *, spec_key: str, form_note: str,
                       instructions_key: str | None = None,
                       iteration_log_key: str | None = None,
                       results_key: str | None = None,
-                      request: str | None = None) -> str:
+                      request: str | None = None, no_tools: bool = False) -> str:
     """Opening turn of a first build in a skill form. Same discipline as `plan_prompt` — plan,
     ask for approval, then build — without the screen-related parts: there is no screen to
     design (the preview is the shared template), so no design-style question and no sub-path
-    rules."""
+    rules. `no_tools` (solution_form.Decision): the plan has no mock MCP and no sample data."""
     src = _sources(language, spec_key, instructions_key)
     note = (_instructions_note(language, instructions_key)
             + _discovery_note(language, iteration_log_key, results_key))
@@ -1132,12 +1147,15 @@ def skill_plan_prompt(language: str, *, spec_key: str, form_note: str,
             + form_note +
             "\nHow to proceed:\n"
             f"1. First read {src} and get the requirements exactly right.{note} Read the "
-            "spec's Agent Requirements as the skill, its Tools as mock MCP tools, and its "
-            "Sample Interactions as the validation scenarios.\n"
+            "spec's Agent Requirements as the skill, "
+            + ("" if no_tools else "its Tools as mock MCP tools, ") +
+            "and its Sample Interactions as the validation scenarios.\n"
             "2. Then present your plan: the skills (name and the description that decides "
-            "when each is invoked), the reference files with the criteria tables, the mock MCP "
-            "tools (read or write, input and output), the generated sample data, and "
-            "`prototype.json`. State what was ambiguous in the spec and what you assumed.\n"
+            "when each is invoked, including the requests it is not for), the reference files "
+            "with the criteria tables, "
+            + ("" if no_tools else "the mock MCP tools (read or write, input and output), the "
+               "generated sample data, ") +
+            "and `prototype.json`. State what was ambiguous in the spec and what you assumed.\n"
             "3. After presenting the plan, **you MUST use AskUserQuestion to ask whether to "
             "execute it as written or change something, and wait for my answer.**\n"
             "4. Do not create or modify any file during the planning stage.\n"
@@ -1146,7 +1164,8 @@ def skill_plan_prompt(language: str, *, spec_key: str, form_note: str,
             "Rules for the build stage (apply after approval):\n"
             "- Write the skills, the sample data and `prototype.json` in English.\n"
             "- When finished, **declare completion with the `build_complete` tool**. In "
-            "`changes`, include the line \"Runtime form: skill + mock MCP (Claude Agent SDK)\" "
+            "`changes`, include the line \"Runtime form: "
+            + ("skills only" if no_tools else "skill + mock MCP") + " (Claude Agent SDK)\" "
             "along with how the build differs from the spec; list the criteria and thresholds "
             "you chose in `decisions`, one per line.\n"
         )
@@ -1157,10 +1176,12 @@ def skill_plan_prompt(language: str, *, spec_key: str, form_note: str,
             + form_note +
             "\n진행 방식:\n"
             f"1. 먼저 {src}를 읽고 요구사항을 정확히 파악해줘.{note} 명세의 Agent "
-            "Requirements는 skill로, Tools는 모의 MCP 도구로, Sample Interactions는 검증 "
-            "시나리오로 읽어줘.\n"
-            "2. 그다음 계획을 제시해줘. skill(이름과, 언제 불릴지를 정하는 description), 기준표를 "
-            "담은 reference 파일, 모의 MCP 도구(읽기/쓰기, 입력·출력), 생성할 표본 데이터, "
+            "Requirements는 skill로, "
+            + ("" if no_tools else "Tools는 모의 MCP 도구로, ") +
+            "Sample Interactions는 검증 시나리오로 읽어줘.\n"
+            "2. 그다음 계획을 제시해줘. skill(이름과, 언제 불릴지를 정하는 description — 불리지 않아야 "
+            "할 요청도 포함), 기준표를 담은 reference 파일, "
+            + ("" if no_tools else "모의 MCP 도구(읽기/쓰기, 입력·출력), 생성할 표본 데이터, ") +
             "`prototype.json`을 포함하고, 스펙에서 애매했던 부분과 네가 가정한 내용도 밝혀줘.\n"
             "3. 계획을 제시한 뒤 **반드시 AskUserQuestion으로 이 계획대로 실행할지, 수정할 부분이 "
             "있는지 물어보고 내 답을 기다려줘.**\n"
@@ -1170,7 +1191,8 @@ def skill_plan_prompt(language: str, *, spec_key: str, form_note: str,
             "빌드 단계에서 지킬 것(승인 후 적용):\n"
             "- skill, 표본 데이터, `prototype.json`은 한국어로 써줘.\n"
             "- 다 만들면 **`build_complete` 도구로 완료를 선언해줘.** `changes`에는 스펙과 다르게 "
-            "만든 것과 함께 \"실행 형태: skill + 모의 MCP (Claude Agent SDK)\" 줄을 넣고, 네가 정한 "
+            "만든 것과 함께 \"실행 형태: "
+            + ("skill만" if no_tools else "skill + 모의 MCP") + " (Claude Agent SDK)\" 줄을 넣고, 네가 정한 "
             "기준·임계값은 `decisions`에 한 줄씩 적어줘.\n"
         )
     return _with_request(base, language, request)

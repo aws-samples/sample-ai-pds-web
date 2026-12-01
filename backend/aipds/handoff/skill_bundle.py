@@ -6,10 +6,12 @@
 #
 #   skill/            the prototype's `skills/`, as is
 #   mcp-spec.md       the mock MCP tools: name, read/write, input and output; where to connect
-#                     and with which permissions left blank for the team
+#                     and with which permissions left blank for the team. Absent for a prototype
+#                     validated with no tool connection (solution_form.Decision.no_tools)
 #   record-rules.md   (ai-tool-with-system only) what each write tool records, where, under whose
 #                     name and with which criteria version
-#   fidelity.md       how the preview differs from the real AI tools (fixed text + per target tool)
+#   fidelity.md       how the preview differs from the real AI tools (fixed text + per target tool),
+#                     and how the skill calls judged in the demo records came out
 #
 # **All of it is assembled by code**, like the decision ledger: the same prototype yields the same
 # files, and a person can check them against the source. The tool schemas come from the preview's
@@ -24,7 +26,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from aipds.proto import skill_runtime, solution_form
+from aipds.proto import demo_notes, skill_runtime, solution_form
 from aipds.proto.source import source_entries
 
 _SKILLS = "prototype/skills/"
@@ -71,6 +73,21 @@ _T = {
             "모의 MCP의 데이터는 생성한 표본이었고, 기록은 `mcp/data/records.json`에 남았습니다. 실제 시스템의 권한, 승인 절차, 동시 수정은 검증하지 않았습니다.",
             "MCP는 표준이라 도구 정의를 그대로 옮길 수 있습니다. 접속 대상과 권한은 `mcp-spec.md`에서 정합니다.",
         ],
+        "fid_fixed_no_tools": [
+            "미리보기는 Claude Agent SDK로 실행했습니다. 쓸 수 있는 도구는 `Skill`뿐이었고, 셸·파일 읽기/쓰기·웹 검색은 막혀 있었습니다.",
+            "PM이 연결할 도구 없이 검증하기로 했습니다. 입력은 모두 사용자가 대화나 첨부로 줬고, 업무 데이터 조회와 기록은 검증하지 않았습니다. 실제 도구에서 데이터를 연결하려면 다시 검증해야 합니다.",
+            "skill 안의 스크립트는 실행되지 않았습니다. 실제 도구에서 스크립트를 쓰려면 다시 검증해야 합니다.",
+            "reference 파일은 skill이 불릴 때 SKILL.md와 함께 한 번에 전달됐습니다. Claude Code는 필요할 때 파일을 엽니다. 내용은 같지만 읽는 시점이 다릅니다.",
+            "첨부 파일은 Claude 앱이 받는 방식대로 넘겼습니다. 이미지·PDF·텍스트 파일은 그대로, Word는 텍스트만 추출해서 넘겼습니다. Excel은 Claude 앱에서 코드 실행을 켜야 받고 코드로 분석하는데, 미리보기에는 코드 실행이 없어 받지 않았습니다(CSV로만 검증). PowerPoint·한글은 Claude 앱도 받지 않습니다.",
+        ],
+        "calls_title": "## skill 호출 판단",
+        "calls_none": ("시연 기록에서 과업별 skill 호출을 판정하지 않았습니다. skill이 맞아도 불리지 않으면 쓸 수 "
+                       "없으니, 대상 도구에서 요청마다 skill이 불리는지 확인해야 합니다."),
+        "calls_line": ("시연을 지켜본 사람이 판정한 과업 {judged}개 중 {right}개에서 호출이 맞았습니다(불리지 "
+                       "않아야 할 요청에 불리지 않은 경우 포함). 같은 하네스가 아닌 대상 도구에서는 다시 확인합니다."),
+        "calls_unjudged": "기대 skill을 정했지만 판정하지 않은 과업이 {n}개 있습니다.",
+        "calls_wrong": "틀린 호출:",
+        "calls_row": "{task} — 기대 {expected} → 실제 {actual}",
         "fid_tools": "## 대상 AI 도구별",
         "fid_none": "PM이 대상 AI 도구를 정하지 않았습니다.",
         "tools": {
@@ -111,6 +128,23 @@ _T = {
             "The mock MCP's data were generated samples, and records went to `mcp/data/records.json`. Real permissions, approval steps and concurrent edits were not validated.",
             "MCP is a standard, so the tool definitions carry over as they are; where to connect and with which permissions is set in `mcp-spec.md`.",
         ],
+        "fid_fixed_no_tools": [
+            "The preview ran on the Claude Agent SDK with only `Skill` available; shell, file reads and writes and web search were blocked.",
+            "The PM decided to validate with no tool connection: every input came from the user in chat or as an attachment, and looking up or recording work data was not validated. Connecting data in the real tool needs validating again.",
+            "Scripts inside skills did not run. Using scripts in the real tool needs validating again.",
+            "Reference files were handed over together with SKILL.md when the skill was invoked. Claude Code opens them when needed: same content, different timing.",
+            "Attached files were passed the way the Claude apps take them: images, PDFs and text files as they are, Word as its extracted text. Excel needs code execution in the Claude apps and is analysed with code; the preview has none, so Excel was not accepted (validated through CSV only). The Claude apps do not take PowerPoint or HWP either.",
+        ],
+        "calls_title": "## Skill invocation",
+        "calls_none": ("No demo record judged, task by task, whether the right skill was invoked. A right "
+                       "skill that is never invoked is unusable, so check in the target tool that each "
+                       "request invokes it."),
+        "calls_line": ("Of {judged} tasks judged by the person who watched the demo, the call was right in "
+                       "{right} (including off-scope requests that invoked no skill). Check again in target "
+                       "tools that are not the same harness."),
+        "calls_unjudged": "{n} task(s) had an expected skill but were not judged.",
+        "calls_wrong": "Wrong calls:",
+        "calls_row": "{task} — expected {expected} → actual {actual}",
         "fid_tools": "## By target AI tool",
         "fid_none": "The PM named no target AI tool.",
         "tools": {
@@ -207,10 +241,26 @@ def record_rules(snapshot: dict | None, record_name: str, language: str) -> str:
     return "\n".join(parts)
 
 
-def fidelity(target_tools: list[str], language: str) -> str:
+def fidelity(target_tools: list[str], language: str, *, tools: bool = True,
+             calls: "demo_notes.SkillCallTally | None" = None) -> str:
+    """`tools`: the prototype has a mock MCP (False: validated with no tool connection).
+    `calls`: the skill calls judged in its demo records (demo_notes.tally_skill_calls)."""
     lab = _lab(language)
     parts = [lab["fid_title"], ""]
-    parts += [f"- {line}" for line in lab["fid_fixed"]]
+    parts += [f"- {line}" for line in lab["fid_fixed" if tools else "fid_fixed_no_tools"]]
+    parts += ["", lab["calls_title"], ""]
+    if calls is None or (calls.judged == 0 and calls.unjudged == 0):
+        parts.append(lab["calls_none"])
+    else:
+        parts.append(lab["calls_line"].replace("{judged}", str(calls.judged))
+                     .replace("{right}", str(calls.right)))
+        if calls.unjudged:
+            parts += ["", lab["calls_unjudged"].replace("{n}", str(calls.unjudged))]
+        if calls.wrong:
+            parts += ["", lab["calls_wrong"], ""]
+            parts += ["- " + lab["calls_row"].replace("{task}", _cell(task))
+                      .replace("{expected}", _cell(exp)).replace("{actual}", _cell(act))
+                      for task, exp, act in calls.wrong]
     parts += ["", lab["fid_tools"], ""]
     if not target_tools:
         parts.append(lab["fid_none"])
@@ -228,11 +278,17 @@ async def bundle(s3, slug: str, build_dir: Path, decision: solution_form.Solutio
             out["skill/" + rel[len(_SKILLS):]] = data
     tools_ts = entries.get(_TOOLS_TS)
     snapshot = await skill_runtime.tools_snapshot(s3, slug, build_dir / "prototype")
-    out["mcp-spec.md"] = mcp_spec(snapshot, tools_ts.decode("utf-8", "replace") if tools_ts else None,
-                                  language).encode()
+    # What was built decides, not the decision alone: a prototype with a mock MCP gets its spec
+    # even if it was meant to have none, and one without gets no empty spec.
+    tools = tools_ts is not None or bool((snapshot or {}).get("tools"))
+    if tools:
+        out["mcp-spec.md"] = mcp_spec(snapshot, tools_ts.decode("utf-8", "replace") if tools_ts else None,
+                                      language).encode()
     if decision.form == "ai-tool-with-system":
         out["record-rules.md"] = record_rules(snapshot, decision.record_name, language).encode()
-    out["fidelity.md"] = fidelity(list(decision.target_tools), language).encode()
+    calls = demo_notes.tally_skill_calls(await demo_notes.load(s3, slug), language)
+    out["fidelity.md"] = fidelity(list(decision.target_tools), language, tools=tools,
+                                  calls=calls).encode()
     return out
 
 

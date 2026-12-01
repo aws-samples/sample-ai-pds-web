@@ -12,7 +12,16 @@ export interface DemoTask {
   note: string;
   /** The pain point or hypothesis a suggested task checks; "" or absent for hand-written ones. */
   validates?: string;
+  /** Skill forms: the skill this task should invoke, "" for "none should be", null/absent when
+   *  not checked (backend demo_notes.TaskResult). */
+  expected_skill?: string | null;
+  /** Skills the linked preview conversation invoked; absent when none was linked. */
+  invoked_skills?: string[] | null;
+  /** Judged by the person who watched — never derived from the two fields above. */
+  skill_call?: SkillCall | null;
 }
+
+export type SkillCall = "right" | "wrong";
 
 /** What a skill-form preview did during the demo (backend demo_notes.PreviewSummary). */
 export interface PreviewSummary {
@@ -88,7 +97,15 @@ export async function deleteDemoRecord(pid: string, slug: string, id: string): P
 // Suggested tasks (backend proto/demo_tasks.py): derived from the spec, spec-as-built, change
 // history and pain points, cached per version of those documents. `stale` means the documents
 // changed since this list was made — the panel offers a new one but keeps showing this one.
-export interface SuggestedTask { task: string; validates: string }
+export interface SuggestedTask {
+  task: string;
+  validates: string;
+  /** Skill forms: a candidate expectation, like the task itself (see DemoTask.expected_skill). */
+  expected_skill?: string | null;
+}
+
+/** A skill the preview can invoke (backend skill_runtime.skill_catalog). */
+export interface SkillInfo { name: string; description: string }
 
 export interface DemoTaskSuggestion {
   key: string;
@@ -103,6 +120,8 @@ export interface DemoTasksView {
   stale: boolean;
   /** A build session is mid-work; the backend refuses to suggest until it finishes. */
   building: boolean;
+  /** Skill forms only: the skills an expected skill can name. Empty (or absent) otherwise. */
+  skills?: SkillInfo[];
 }
 
 function tasksPath(pid: string, slug: string): string {

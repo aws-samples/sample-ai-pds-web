@@ -42,6 +42,7 @@ const TOOL_KEY: Record<AiTool, keyof Dict> = {
 
 const EMPTY: Omit<FormDecisionInput, "form"> & { form: SolutionFormKind | null } = {
   form: null, scope: null, record_system: null, record_name: "", target_tools: [], memo: "",
+  no_tools: false,
 };
 
 export function SolutionFormCard({ projectId, slug, built, readOnly = false }: {
@@ -91,6 +92,7 @@ export function SolutionFormCard({ projectId, slug, built, readOnly = false }: {
     return (
       <p className="text-xs text-slate-600 mt-1" data-testid="form-summary">
         <span className="font-medium">{t("form.label")}:</span> {t(FORM_LABEL[decision.form])}
+        {decision.no_tools && <> · {t("form.noToolsShort")}</>}
         {decision.record_name && <> · {decision.record_name}</>}
         <span className="text-slate-400"> · {decision.memo}</span>
         {decision.form === "pipeline" && <span className="block text-amber-700">{t("form.pipelineHint")}</span>}
@@ -172,13 +174,26 @@ export function SolutionFormCard({ projectId, slug, built, readOnly = false }: {
           <label key={f} className="flex items-start gap-2 text-xs mt-1">
             <input type="radio" name={`form-${slug}`} checked={form.form === f}
                    disabled={view.locked && decision !== null && decision.form !== f}
-                   onChange={() => setForm((x) => ({ ...x, form: f }))} />
+                   onChange={() => setForm((x) => ({
+                     ...x, form: f, no_tools: f === "ai-tool" ? x.no_tools : false }))} />
             <span>
               <span className="font-medium">{t(FORM_LABEL[f])}</span>
               <span className="block text-slate-500">{t(FORM_HINT[f])}</span>
             </span>
           </label>
         ))}
+        {form.form === "ai-tool" && (
+          // The PM's call, never the build's: data access is the first thing real work runs into.
+          <label className="flex items-start gap-2 text-xs mt-2 ml-5">
+            <input type="checkbox" checked={!!form.no_tools}
+                   disabled={view.locked && decision !== null}
+                   onChange={() => setForm((x) => ({ ...x, no_tools: !x.no_tools }))} />
+            <span>
+              <span className="font-medium">{t("form.noTools")}</span>
+              <span className="block text-slate-500">{t("form.noToolsHint")}</span>
+            </span>
+          </label>
+        )}
       </fieldset>
 
       <div className="mt-2 grid gap-2 sm:grid-cols-2 text-xs">
