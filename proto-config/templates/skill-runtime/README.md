@@ -28,11 +28,13 @@ and `canUseTool` plus a PreToolUse hook on every tool deny anything else
 
 ## Attachments
 
-Files attached in the chat use the Discovery chat's formats and converters: the page sends each
-file to AI-PDS Web (`/__aipds/attachment` under the prototype path, behind its access cookie,
-`backend/aipds/proto/preview_attachments.py`), gets back text or an image, and sends that with the
-message as content blocks. Nothing is stored; the conversation log keeps names, kinds and sizes.
-The first attachment in a tab asks the user to confirm the file is sample data.
+Files attached in the chat reach the model the way Claude takes files itself, with no
+conversion: images as image blocks, PDFs as document blocks, text files (MD, TXT, CSV, JSON, HTML,
+VTT…) as plain-text document blocks titled with the file name. The browser reads the file and
+sends it with the message (`runtime/attachments.mjs`, `public/attach.mjs`); nothing is stored, and
+the conversation log keeps names, kinds and sizes. Word, Excel, PowerPoint and HWP(X) have no
+native block and are refused with a hint to save as PDF or CSV. The first attachment in a tab asks
+the user to confirm the file is sample data.
 
 ## Tests
 

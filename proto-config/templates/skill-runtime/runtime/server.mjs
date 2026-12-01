@@ -105,7 +105,7 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
     const started = now();
     try {
       const prompt = attachments.length
-        ? attach.contentBlocks(message, attachments, store.settings().language) : message;
+        ? attach.contentBlocks(message, attachments) : message;
       const turn = await runTurn({ protoDir, prompt, resume: store.sdkSession(sid),
         abortController });
       tracker.references = turn.references ?? {};

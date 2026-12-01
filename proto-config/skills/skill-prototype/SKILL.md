@@ -51,11 +51,12 @@ template, owned by AI-PDS Web.
 }
 ```
 
-`attachments` is on by default: validation users can attach files to a message (the Discovery
-chat's formats — documents, data files, images — converted to text or an image for that turn, never
-stored). Set it to `false` only when the task takes no files at all. When the spec's Sample
-Interactions involve a document, write the skill so it works from an attached file's text, and
-mention the file in an example request.
+`attachments` is on by default: validation users can attach files to a message, and the model gets
+them the way Claude takes files itself — images, PDFs and text files (MD, TXT, CSV, JSON…) as they
+are, with no conversion (Word, Excel and similar are refused with a hint to save as PDF or CSV).
+Set it to `false` only when the task takes no files at all. When the spec's Sample Interactions
+involve a document, write the skill so it works from the attached file, and mention the file in an
+example request.
 
 Use the record name the opening turn gives, if any. Examples are 2–4 requests written the way a
 user would type them at work — they are the first thing a validation user tries.

@@ -4,38 +4,47 @@ import { createServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as attach from "../attachments.mjs";
-import { convertUrl, dataConsentKey } from "../public/attach.mjs";
+import { ACCEPT, classify, dataConsentKey } from "../public/attach.mjs";
 import { createApp } from "../server.mjs";
 import { makePrototype } from "./helpers.mjs";
 
 const SID = "d".repeat(32);
 const IMG = "iVBORw0KGgo=";
 
-test("attachments are checked and become content blocks", () => {
+test("files become the blocks Claude takes as they are", () => {
   const list = attach.check([
-    { name: "memo.md", kind: "text", text: "# 메모\nSM-1003", truncated: true, size: 20 },
+    { name: "메모.md", kind: "text", text: "# 메모\nSM-1003", size: 20 },
+    { name: "요청서.pdf", kind: "pdf", data: "JVBERi0=", size: 5 },
     { name: "화면.png", kind: "image", media_type: "image/png", data: IMG, size: 8 }]);
-  const blocks = attach.contentBlocks("이거 봐 줘", list, "ko");
-  assert.deepEqual(blocks.map((b) => b.type), ["text", "text", "text", "image"]);
-  assert.match(blocks[1].text, /^\[첨부 파일: memo\.md \(길이 제한으로 뒷부분 생략\)\]\n# 메모/);
-  assert.deepEqual(blocks[3].source, { type: "base64", media_type: "image/png", data: IMG });
-  assert.deepEqual(attach.metadata(list), [
-    { name: "memo.md", kind: "text", size: 20, truncated: true },
-    { name: "화면.png", kind: "image", size: 8 }]);
+  const blocks = attach.contentBlocks("이거 봐 줘", list);
+  assert.deepEqual(blocks[0], { type: "text", text: "이거 봐 줘" });
+  assert.deepEqual(blocks[1], { type: "document", title: "메모.md",
+    source: { type: "text", media_type: "text/plain", data: "# 메모\nSM-1003" } });
+  assert.deepEqual(blocks[2], { type: "document", title: "요청서.pdf",
+    source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" } });
+  assert.deepEqual(blocks[3], { type: "image", source: { type: "base64", media_type: "image/png", data: IMG } });
+  assert.deepEqual(attach.metadata(list).map((m) => m.kind), ["text", "pdf", "image"]);
 });
 
 test("malformed or too many attachments are refused", () => {
   for (const bad of [
     [{ kind: "text", text: 1 }], [{ kind: "image", media_type: "image/svg+xml", data: IMG }],
-    [{ kind: "image", media_type: "image/png", data: "<script>" }], [{ kind: "exe" }],
-    [1, 2, 3, 4].map(() => ({ kind: "text", text: "x" })), "nope",
+    [{ kind: "image", media_type: "image/png", data: "<script>" }], [{ kind: "pdf", data: "a b" }],
+    [{ kind: "docx", data: IMG }], [1, 2, 3, 4].map(() => ({ kind: "text", text: "x" })), "nope",
+    [{ kind: "text", text: "x".repeat(attach.MAX_TEXT_CHARS + 1) }],
   ]) assert.throws(() => attach.check(bad));
   assert.deepEqual(attach.check(undefined), []);
 });
 
-test("the page converts under the prototype path and asks consent once per tab", () => {
-  assert.equal(convertUrl("/api/proto/p/s/"), "/api/proto/p/s/__aipds/attachment");
-  assert.equal(convertUrl("/api/proto/p/s"), "/api/proto/p/s/__aipds/attachment");
+test("the page takes images, PDFs and text files and points office files to PDF or CSV", () => {
+  assert.deepEqual(classify("화면.PNG", 10), { kind: "image", media_type: "image/png" });
+  assert.equal(classify("요청서.pdf", 10).kind, "pdf");
+  for (const n of ["a.md", "a.csv", "a.json", "a.vtt", "a.html"]) assert.equal(classify(n, 10).kind, "text", n);
+  for (const n of ["a.docx", "a.xlsx", "a.pptx", "a.hwpx"]) assert.equal(classify(n, 10).error, "office", n);
+  assert.equal(classify("a.exe", 10).error, "type");
+  assert.deepEqual(classify("big.png", 4_000_000), { error: "size", kind: "image" });
+  assert.equal(classify("big.pdf", 5_000_000).error, "size");
+  assert.ok(!ACCEPT.includes(".docx") && ACCEPT.includes(".pdf") && ACCEPT.includes(".csv"));
   assert.equal(dataConsentKey("/api/proto/p/s/"), "/api/proto/p/s/:attach-consent");
 });
 
@@ -67,7 +76,8 @@ test("a turn with attachments reaches the model as blocks and the log keeps name
     await res.text();
     assert.ok(Array.isArray(seen[0]));
     assert.equal(seen[0][0].text, "(첨부한 파일을 봐 줘.)");
-    assert.match(seen[0][1].text, /SM-1001,충전기/);
+    assert.equal(seen[0][1].type, "document");
+    assert.match(seen[0][1].source.data, /SM-1001,충전기/);
     const log = readFileSync(join(protoDir, ".runtime-home", "conversations", `${SID}.jsonl`), "utf8");
     assert.match(log, /"attachments":\[\{"name":"주문.csv","kind":"text","size":30\}\]/);
     assert.doesNotMatch(log, /충전기/);

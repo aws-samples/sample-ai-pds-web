@@ -4,17 +4,20 @@
 import { parse, toDom } from "./markdown.mjs";
 import { shouldSend } from "./keys.mjs";
 import { currentSession, resetSession, sessionLabel } from "./session.mjs";
-import { ACCEPT, MAX_FILES, convertUrl, dataConsentKey } from "./attach.mjs";
+import { ACCEPT, MAX_FILES, classify, dataConsentKey } from "./attach.mjs";
 const TEXT = {
   ko: {
     chat: "채팅", send: "보내기", writing: "AI가 답을 쓰는 중",
     mySession: (l) => `내 세션 ${l}`,
-    attach: "파일 첨부", converting: "변환 중", removeFile: "첨부 빼기",
+    attach: "파일 첨부", removeFile: "첨부 빼기",
     attachConsent: "이 미리보기는 생성한 표본 데이터로 검증하는 화면입니다. 실데이터, 고객 문서, 개인정보가 든 파일은 올리지 마세요.\n\n표본 파일만 첨부합니다. 계속할까요?",
     attachLimit: `한 메시지에 ${MAX_FILES}개까지 첨부할 수 있습니다.`,
-    attachError: { type: "지원하지 않는 형식입니다.", size: "10MB를 넘는 파일은 첨부할 수 없습니다.",
-      image_size: "이미지는 3.75MB까지 첨부할 수 있습니다.", scan: "글자가 없는 PDF(스캔본)는 읽을 수 없습니다.",
-      damaged: "파일을 읽지 못했습니다.", busy: "지금 변환이 많습니다. 잠시 뒤 다시 시도하세요.", failed: "첨부하지 못했습니다." },
+    attachError: { type: "지원하지 않는 형식입니다. 이미지, PDF, 텍스트 파일(MD·TXT·CSV·JSON 등)을 올릴 수 있습니다.",
+      office: "Word·Excel·PowerPoint·한글 파일은 Claude가 그대로 읽지 않습니다. PDF나 CSV로 저장해 올려 주세요.",
+      size: { image: "이미지는 3.75MB까지 첨부할 수 있습니다.", pdf: "PDF는 4.5MB까지 첨부할 수 있습니다.",
+        text: "텍스트 파일은 2MB까지 첨부할 수 있습니다." },
+      failed: "파일을 읽지 못했습니다." },
+    converting: "읽는 중",
     attachHint: "실데이터·개인정보가 든 파일은 올리지 마세요.",
     resetConfirm: "내 세션을 초기화할까요? 지금까지의 대화는 화면에서 사라지고 새 대화로 시작합니다. 기록처에 남은 내용은 그대로입니다.", steps: "실행 과정", records: "기록처", newChat: "새 대화",
     placeholder: "실제 업무처럼 요청해 보세요 (Enter 전송, Shift+Enter 줄바꿈)", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
@@ -27,12 +30,15 @@ const TEXT = {
   en: {
     chat: "Chat", send: "Send", writing: "AI is writing",
     mySession: (l) => `My session ${l}`,
-    attach: "Attach a file", converting: "converting", removeFile: "Remove attachment",
+    attach: "Attach a file", removeFile: "Remove attachment",
     attachConsent: "This preview is validated with generated sample data. Do not upload real data, customer documents or files with personal information.\n\nI am attaching sample files only. Continue?",
     attachLimit: `Up to ${MAX_FILES} files per message.`,
-    attachError: { type: "That format is not supported.", size: "Files over 10MB cannot be attached.",
-      image_size: "Images can be up to 3.75MB.", scan: "A PDF without text (a scan) cannot be read.",
-      damaged: "The file could not be read.", busy: "Many conversions are running. Try again shortly.", failed: "Could not attach the file." },
+    attachError: { type: "That format is not supported. Images, PDFs and text files (MD, TXT, CSV, JSON…) can be attached.",
+      office: "Claude does not read Word, Excel, PowerPoint or HWP files as they are. Save as PDF or CSV and attach that.",
+      size: { image: "Images can be up to 3.75MB.", pdf: "PDFs can be up to 4.5MB.",
+        text: "Text files can be up to 2MB." },
+      failed: "The file could not be read." },
+    converting: "reading",
     attachHint: "Do not upload real data or personal information.",
     resetConfirm: "Reset my session? This conversation leaves the screen and a new one starts. What is in the system of record stays.", steps: "Execution", records: "System of record", newChat: "New chat",
     placeholder: "Ask the way you would at work (Enter to send, Shift+Enter for a new line)", busy: "Many conversations are running. Send again in a moment.",
@@ -170,7 +176,7 @@ async function loadHistory() {
   }
 }
 
-// ---- attachments (attach.mjs; converted by AI-PDS Web, nothing stored) ----
+// ---- attachments (attach.mjs): read in the browser and sent as they are, nothing stored ----
 let pending = [];   // { id, name, status: "converting" | "ready" | "error", value?, error? }
 let nextId = 0;
 
@@ -208,18 +214,34 @@ async function addFiles(files) {
     const item = { id: nextId++, name: file.name, status: "converting" };
     pending.push(item);
     renderChips();
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch(convertUrl(location.pathname), { method: "POST", body: form });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "failed");
-      Object.assign(item, { status: "ready", value: body });
-    } catch (err) {
-      Object.assign(item, { status: "error", error: t.attachError[err.message] ?? t.attachError.failed });
+    const verdict = classify(file.name, file.size);
+    if (verdict.error) {
+      const msg = verdict.error === "size" ? t.attachError.size[verdict.kind] : t.attachError[verdict.error];
+      Object.assign(item, { status: "error", error: msg });
+    } else {
+      try {
+        Object.assign(item, { status: "ready", value: await readAttachment(file, verdict) });
+      } catch {
+        Object.assign(item, { status: "error", error: t.attachError.failed });
+      }
     }
     renderChips();
   }
+}
+
+/** The file as the runtime passes it to Claude: text for text files, base64 for images and PDFs. */
+function readAttachment(file, verdict) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const base = { name: file.name, kind: verdict.kind, size: file.size };
+      if (verdict.kind === "text") return resolve({ ...base, text: String(reader.result) });
+      const data = String(reader.result).split(",", 2)[1] ?? "";
+      resolve(verdict.kind === "image" ? { ...base, media_type: verdict.media_type, data } : { ...base, data });
+    };
+    if (verdict.kind === "text") reader.readAsText(file); else reader.readAsDataURL(file);
+  });
 }
 
 async function send(message) {
