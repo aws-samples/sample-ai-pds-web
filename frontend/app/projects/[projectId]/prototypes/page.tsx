@@ -393,8 +393,9 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
               // Discovery, through the comparison table — not through this box.
               const card = list.data?.prototypes.find((p) => p.slug === surveySlug);
               const note = card?.variant_of ? t("variant.reflectVariant")
-                : card?.adopted_variant && card.adopted_variant !== card.slug ? t("variant.reflectHidden")
-                  : null;
+                : card?.has_variants && !card.adopted_variant ? t("variant.reflectPending")
+                  : card?.adopted_variant && card.adopted_variant !== card.slug ? t("variant.reflectHidden")
+                    : null;
               return (
                 <div className="mt-8">
                   {note ? <p className="text-xs text-slate-600 bg-violet-50 rounded-lg p-3">{note}</p>

@@ -1546,3 +1546,28 @@ def test_the_adopted_variant_stands_for_its_spec_in_the_package(env, tmp_path):
     files = _archive(client, "pkg-var")
     assert "pkg-var-handoff/skill/triage/SKILL.md" in files
     assert "pkg-var-handoff/record-rules.md" not in files       # ai-tool has no system of record
+
+
+def test_a_spec_compared_as_variants_needs_an_adoption_before_the_package(env):
+    client, s3, _ = env
+    _seed(client, "pkg-pick", {p: f"# {p}\n" for p in B})
+    slug = "customer-inquiry-triage"
+    reg = {"base": slug, "variants": [{"id": f"{slug}~2", "created_at": "t"}]}
+    client.portal.call(s3.put, f"prototype-variants/{slug}.json", json.dumps(reg))
+    state = client.get("/projects/pkg-pick/handoff/readiness").json()
+    assert state["blockers"] == ["variant_not_adopted"] and state["unadopted"] == [slug]
+    resp = client.post("/projects/pkg-pick/handoff/package")
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["blockers"] == ["variant_not_adopted"]
+    client.portal.call(s3.put, f"prototype-variants/{slug}.json", json.dumps({**reg, "adopted": slug}))
+    state = client.get("/projects/pkg-pick/handoff/readiness").json()
+    assert state["blockers"] == [] and state["unadopted"] == []
+    assert client.post("/projects/pkg-pick/handoff/package").status_code == 202
+    _wait_settled(client, "pkg-pick")
+
+
+def test_specs_without_variants_are_not_held(env):
+    client, _, _ = env
+    _seed(client, "pkg-plain", {p: f"# {p}\n" for p in B})
+    state = client.get("/projects/pkg-plain/handoff/readiness").json()
+    assert state["blockers"] == [] and state["unadopted"] == []

@@ -40,7 +40,16 @@ async def _readiness(pid: str, paths: list[str] | None = None) -> readiness.Read
     paths = paths if paths is not None else await _paths(pid)
     wanted = readiness.contents_needed(paths)
     texts = await asyncio.gather(*(ws.runner.read_file(p) for p in wanted))
-    return readiness.assess(paths, dict(zip(wanted, texts)))
+    state = readiness.assess(paths, dict(zip(wanted, texts)))
+    # A spec built as variants needs the PM's adoption first: otherwise the package would carry a
+    # form nobody chose (the base stands in when none is adopted).
+    from aipds.proto import variants
+    s3 = app_module.s3_store_factory(pid)
+    regs = await asyncio.gather(*(variants.load_for_listing(s3, p.id) for p in state.prototypes))
+    state.unadopted = [r.base for r in regs if r.variants and r.adopted not in r.members()]
+    if state.unadopted:
+        state.blockers.append("variant_not_adopted")
+    return state
 
 
 @router.get("/projects/{pid}/handoff/readiness", response_model=readiness.Readiness)

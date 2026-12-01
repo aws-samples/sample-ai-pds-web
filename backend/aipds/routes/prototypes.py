@@ -458,7 +458,8 @@ async def list_prototypes(pid: str):
                     # The base this card is a variant of; None for the base itself.
                     "variant_of": variant_base.get(slug),
                     # On a base with variants: the one the PM adopted (None until then).
-                    "adopted_variant": adopted_by_base.get(slug)})
+                    "adopted_variant": adopted_by_base.get(slug),
+                    "has_variants": slug in adopted_by_base})
     # Capacity travels with the list so a card can explain a 429 before the
     # user clicks (the cap is new -- MicroVM builds had no ceiling).
     return {"prototypes": out, **app_module.build_semaphore.snapshot()}

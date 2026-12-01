@@ -77,6 +77,18 @@ describe("ReadinessPanel", () => {
     expect(screen.getByText(/명세가 없습니다/)).toBeInTheDocument();
   });
 
+  it("holds the package until a variant is adopted and points to the comparison", async () => {
+    const onOpenPrototypes = vi.fn();
+    readiness({ onOpenPrototypes,
+                readiness: { ...PATH_B, blockers: ["variant_not_adopted"], unadopted: ["triage"] } });
+    expect(screen.getByRole("button", { name: "패키지 생성" })).toBeDisabled();
+    expect(screen.getByText(/채택한 변형이 없습니다: triage/)).toBeInTheDocument();
+    // The spec row still says the spec is there.
+    expect(screen.queryByText(/명세가 없습니다/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "비교 표로 가기" }));
+    expect(onOpenPrototypes).toHaveBeenCalled();
+  });
+
   it("does not offer gap questions when there are none", () => {
     readiness({ questionCount: 0 });
     expect(screen.queryByRole("button", { name: "보완 질문 답하기 →" })).not.toBeInTheDocument();

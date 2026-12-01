@@ -1106,4 +1106,9 @@ export const ko = {
   "variant.mention": "[첨부 파일: {path} — 사용자가 컨텍스트로 제공한 파일입니다. 필요 시 이 파일을 읽어보세요.]",
   "variant.reflectHidden": "이 프로토타입은 형태별 변형을 비교했고 다른 변형이 채택됐습니다. Discovery 반영은 비교 표의 \"비교 결과를 Discovery에 반영\"으로 하세요.",
   "variant.reflectVariant": "변형의 근거는 원본 카드 아래 비교 표에서 비교 요약과 함께 Discovery에 넘깁니다.",
+  "handoff.check.variant": "형태별 변형 채택",
+  "handoff.check.variant.hint": "같은 명세를 여러 형태로 빌드했다면 하나를 채택해야 합니다",
+  "handoff.check.variant.none": "채택한 변형이 없습니다: {list}. Prototypes 탭의 비교 표에서 채택하면 생성할 수 있습니다",
+  "handoff.check.variant.go": "비교 표로 가기",
+  "variant.reflectPending": "형태별 변형을 비교하는 중입니다. 비교 표에서 변형 하나를 채택한 뒤 \"비교 결과를 Discovery에 반영\"으로 넘기세요.",
 } as const;

@@ -1061,4 +1061,9 @@ export const en: Record<keyof typeof ko, string> = {
   "variant.mention": "[Attached file: {path} — a file the user provided as context. Read it when needed.]",
   "variant.reflectHidden": "This prototype was compared as variants and another variant was adopted. Reflect it in Discovery with \"Reflect the comparison in Discovery\" in the comparison table.",
   "variant.reflectVariant": "A variant's evidence goes to Discovery with the comparison summary, from the table under the original card.",
+  "handoff.check.variant": "Variant adopted",
+  "handoff.check.variant.hint": "A spec built in several forms needs one of them adopted",
+  "handoff.check.variant.none": "No variant adopted for: {list}. Adopt one in the comparison table on the Prototypes tab to generate",
+  "handoff.check.variant.go": "Go to the comparison",
+  "variant.reflectPending": "Variants by form are being compared. Adopt one in the comparison table, then use \"Reflect the comparison in Discovery\".",
 };
