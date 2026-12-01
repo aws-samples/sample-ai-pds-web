@@ -46,9 +46,16 @@ template, owned by AI-PDS Web.
   "title": "Screen title",
   "description": "One line on what the tool does",
   "recordName": "The system of record as users call it, e.g. 'Document wiki · review comments'",
-  "examples": ["A request a user would really make", "Another one"]
+  "examples": ["A request a user would really make", "Another one"],
+  "attachments": true
 }
 ```
+
+`attachments` is on by default: validation users can attach files to a message (the Discovery
+chat's formats — documents, data files, images — converted to text or an image for that turn, never
+stored). Set it to `false` only when the task takes no files at all. When the spec's Sample
+Interactions involve a document, write the skill so it works from an attached file's text, and
+mention the file in an example request.
 
 Use the record name the opening turn gives, if any. Examples are 2–4 requests written the way a
 user would type them at work — they are the first thing a validation user tries.

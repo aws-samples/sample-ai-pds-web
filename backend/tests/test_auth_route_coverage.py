@@ -42,6 +42,9 @@ PUBLIC_PATHS = {
     "/proto/t/{token}",
     "/proto/{pid}/{slug}",
     "/proto/{pid}/{slug}/{path:path}",
+    # Attachment conversion for a skill preview — behind the same access cookie as the proxy
+    # (asserted in test_preview_attachments.py).
+    "/proto/{pid}/{slug}/__aipds/attachment",
 }
 
 

@@ -68,3 +68,13 @@ footer { font-size: 11px; color: #64748b; padding: 0 20px 10px; }
 .step.thinking .tag { background: #fef3c7; color: #92400e; }
 .step.thinking .thought { color: #475569; font-size: 12px; margin: 2px 0 0 4px; }
 #session-label { font-size: 12px; color: #6d28d9; background: #ede9fe; border-radius: 999px; padding: 2px 10px; }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 2px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 999px; padding: 2px 4px 2px 10px; }
+.chip.error { background: #fff1f2; border-color: #fecdd3; }
+.chip button { border: 0; background: none; color: #64748b; cursor: pointer; font-size: 12px; padding: 0 4px; }
+.muted { color: #94a3b8; }
+.err { color: #e11d48; }
+#attach { flex-shrink: 0; border: 0; background: none; cursor: pointer; font-size: 16px; color: #94a3b8; padding: 4px; }
+#attach:hover { color: #7c3aed; }
+.files { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.msg.user .file { background: rgba(255, 255, 255, .18); border-radius: 999px; padding: 1px 8px; font-size: 12px; }

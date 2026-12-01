@@ -39,6 +39,8 @@ export class Store {
       recordName: str(c.recordName, 120),
       examples: Array.isArray(c.examples) ? c.examples.filter((e) => typeof e === "string")
         .slice(0, 6).map((e) => e.slice(0, 200)) : [],
+      // On unless the build turned it off for a task that takes no files.
+      attachments: c.attachments !== false,
     };
   }
 

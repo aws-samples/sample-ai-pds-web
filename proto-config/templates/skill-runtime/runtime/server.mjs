@@ -11,11 +11,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TurnTracker } from "./log.mjs";
+import * as attach from "./attachments.mjs";
 import { Store, isSessionId } from "./store.mjs";
 import { refreshToolsSnapshot } from "./tools-snapshot.mjs";
 
 const runtimeDir = dirname(fileURLToPath(import.meta.url));
 const MAX_MESSAGE = 8000;
+// A turn's body may carry up to three converted attachments (attachments.mjs).
+const MAX_CHAT_BODY = 20 * 1024 * 1024;
 
 const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
@@ -24,6 +27,7 @@ const STATIC = {
   "/markdown.mjs": ["markdown.mjs", "text/javascript; charset=utf-8"],
   "/keys.mjs": ["keys.mjs", "text/javascript; charset=utf-8"],
   "/session.mjs": ["session.mjs", "text/javascript; charset=utf-8"],
+  "/attach.mjs": ["attach.mjs", "text/javascript; charset=utf-8"],
 };
 
 const SECURITY_HEADERS = {
@@ -79,8 +83,12 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
   let active = 0;
 
   async function chat(req, res) {
-    const body = await readBody(req);
-    const message = typeof body.message === "string" ? body.message.trim() : "";
+    const body = await readBody(req, MAX_CHAT_BODY);
+    const attachments = attach.check(body.attachments);
+    if (attachments.length && !store.config().attachments) return json(res, 400, { error: "attachments" });
+    let message = typeof body.message === "string" ? body.message.trim() : "";
+    // A file alone is a request too ("here, look at this").
+    if (!message && attachments.length) message = attach.placeholder(store.settings().language);
     if (!message || message.length > MAX_MESSAGE) return json(res, 400, { error: "message" });
     const sid = headerSid(req);
     if (!sid) return json(res, 400, { error: "session" });
@@ -96,7 +104,9 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
     res.on("close", () => abortController.abort());
     const started = now();
     try {
-      const turn = await runTurn({ protoDir, prompt: message, resume: store.sdkSession(sid),
+      const prompt = attachments.length
+        ? attach.contentBlocks(message, attachments, store.settings().language) : message;
+      const turn = await runTurn({ protoDir, prompt, resume: store.sdkSession(sid),
         abortController });
       tracker.references = turn.references ?? {};
       for await (const m of turn.messages) {
@@ -111,7 +121,8 @@ export function createApp({ protoDir, base = "", runTurn, now = () => new Date()
     store.setSdkSession(sid, tracker.sessionId);
     const summary = tracker.summary(Math.max(0, store.records().length - recordsBefore));
     store.appendTurn(sid, {
-      at: started.toISOString(), user: message, answer: tracker.text.join("\n\n"),
+      at: started.toISOString(), user: message, attachments: attach.metadata(attachments),
+      answer: tracker.text.join("\n\n"),
       steps: tracker.steps, summary, usage: tracker.usage, model: tracker.model,
     });
     emit({ type: "done", summary });

@@ -4,10 +4,18 @@
 import { parse, toDom } from "./markdown.mjs";
 import { shouldSend } from "./keys.mjs";
 import { currentSession, resetSession, sessionLabel } from "./session.mjs";
+import { ACCEPT, MAX_FILES, convertUrl, dataConsentKey } from "./attach.mjs";
 const TEXT = {
   ko: {
     chat: "채팅", send: "보내기", writing: "AI가 답을 쓰는 중",
     mySession: (l) => `내 세션 ${l}`,
+    attach: "파일 첨부", converting: "변환 중", removeFile: "첨부 빼기",
+    attachConsent: "이 미리보기는 생성한 표본 데이터로 검증하는 화면입니다. 실데이터, 고객 문서, 개인정보가 든 파일은 올리지 마세요.\n\n표본 파일만 첨부합니다. 계속할까요?",
+    attachLimit: `한 메시지에 ${MAX_FILES}개까지 첨부할 수 있습니다.`,
+    attachError: { type: "지원하지 않는 형식입니다.", size: "10MB를 넘는 파일은 첨부할 수 없습니다.",
+      image_size: "이미지는 3.75MB까지 첨부할 수 있습니다.", scan: "글자가 없는 PDF(스캔본)는 읽을 수 없습니다.",
+      damaged: "파일을 읽지 못했습니다.", busy: "지금 변환이 많습니다. 잠시 뒤 다시 시도하세요.", failed: "첨부하지 못했습니다." },
+    attachHint: "실데이터·개인정보가 든 파일은 올리지 마세요.",
     resetConfirm: "내 세션을 초기화할까요? 지금까지의 대화는 화면에서 사라지고 새 대화로 시작합니다. 기록처에 남은 내용은 그대로입니다.", steps: "실행 과정", records: "기록처", newChat: "새 대화",
     placeholder: "실제 업무처럼 요청해 보세요 (Enter 전송, Shift+Enter 줄바꿈)", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
     failed: "답변을 받지 못했습니다. 다시 시도해 주세요.", skill: "skill", tool: "도구",
@@ -19,6 +27,13 @@ const TEXT = {
   en: {
     chat: "Chat", send: "Send", writing: "AI is writing",
     mySession: (l) => `My session ${l}`,
+    attach: "Attach a file", converting: "converting", removeFile: "Remove attachment",
+    attachConsent: "This preview is validated with generated sample data. Do not upload real data, customer documents or files with personal information.\n\nI am attaching sample files only. Continue?",
+    attachLimit: `Up to ${MAX_FILES} files per message.`,
+    attachError: { type: "That format is not supported.", size: "Files over 10MB cannot be attached.",
+      image_size: "Images can be up to 3.75MB.", scan: "A PDF without text (a scan) cannot be read.",
+      damaged: "The file could not be read.", busy: "Many conversions are running. Try again shortly.", failed: "Could not attach the file." },
+    attachHint: "Do not upload real data or personal information.",
     resetConfirm: "Reset my session? This conversation leaves the screen and a new one starts. What is in the system of record stays.", steps: "Execution", records: "System of record", newChat: "New chat",
     placeholder: "Ask the way you would at work (Enter to send, Shift+Enter for a new line)", busy: "Many conversations are running. Send again in a moment.",
     failed: "No answer came back. Try again.", skill: "skill", tool: "tool", thinking: "thinking",
@@ -48,14 +63,19 @@ function renderMarkdown(node, text) {
 
 /** One chat row: the user's bubble on the right; the AI's (and errors) after an "AI" avatar on
  *  the left, as in the Discovery chat. Returns the bubble. */
-function addMessage(role, text) {
+function addMessage(role, text, files = []) {
   const row = el("div", `row ${role === "user" ? "user" : "ai"}`);
   const n = el("div", `msg ${role}`);
+  if (files.length) {
+    const list = el("div", "files");
+    for (const f of files) list.append(el("span", "file", `📎 ${f.name}`));
+    n.append(list);
+  }
   // The user's own words stay as typed; the assistant's answer is Markdown.
   if (role === "assistant") {
     n.classList.add("md");
     if (text) renderMarkdown(n, text); else n.append(typingDots());
-  } else n.textContent = text;
+  } else n.append(document.createTextNode(text));
   if (role !== "user") {
     const avatar = el("span", "avatar", "AI");
     avatar.setAttribute("aria-hidden", "true");
@@ -142,7 +162,7 @@ async function loadRecords() {
 async function loadHistory() {
   const { turns } = await (await fetch("api/history", withSession())).json();
   for (const turn of turns) {
-    addMessage("user", turn.user);
+    addMessage("user", turn.user, turn.attachments ?? []);
     if (turn.answer) addMessage("assistant", turn.answer);
     const box = newTurn(turn.user);
     for (const s of turn.steps) addStep(box, s);
@@ -150,17 +170,73 @@ async function loadHistory() {
   }
 }
 
+// ---- attachments (attach.mjs; converted by AI-PDS Web, nothing stored) ----
+let pending = [];   // { id, name, status: "converting" | "ready" | "error", value?, error? }
+let nextId = 0;
+
+function renderChips() {
+  const box = $("chips");
+  box.replaceChildren();
+  for (const p of pending) {
+    const chip = el("span", `chip ${p.status}`);
+    chip.append(el("span", "", `📎 ${p.name}`));
+    if (p.status === "converting") chip.append(el("span", "muted", ` · ${t.converting}`));
+    if (p.status === "error") chip.append(el("span", "err", ` · ${p.error}`));
+    const x = el("button", "", "✕");
+    x.type = "button";
+    x.setAttribute("aria-label", `${p.name} ${t.removeFile}`);
+    x.onclick = () => { pending = pending.filter((q) => q.id !== p.id); renderChips(); };
+    chip.append(x);
+    box.append(chip);
+  }
+  if (pending.length) box.append(el("span", "muted", t.attachHint));
+}
+
+function consented() {
+  const key = dataConsentKey(location.pathname);
+  try { if (window.sessionStorage.getItem(key) === "1") return true; } catch { /* ask again */ }
+  if (!window.confirm(t.attachConsent)) return false;
+  try { window.sessionStorage.setItem(key, "1"); } catch { /* asked once for this page */ }
+  return true;
+}
+
+async function addFiles(files) {
+  $("notice").textContent = "";
+  if (!files.length || !consented()) return;
+  for (const file of files) {
+    if (pending.length >= MAX_FILES) { $("notice").textContent = t.attachLimit; break; }
+    const item = { id: nextId++, name: file.name, status: "converting" };
+    pending.push(item);
+    renderChips();
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(convertUrl(location.pathname), { method: "POST", body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "failed");
+      Object.assign(item, { status: "ready", value: body });
+    } catch (err) {
+      Object.assign(item, { status: "error", error: t.attachError[err.message] ?? t.attachError.failed });
+    }
+    renderChips();
+  }
+}
+
 async function send(message) {
   $("notice").textContent = "";
+  if (pending.some((p) => p.status === "converting")) { $("notice").textContent = t.converting; return; }
+  const files = pending.filter((p) => p.status === "ready").map((p) => p.value);
+  pending = [];
+  renderChips();
   $("send").disabled = true;
-  addMessage("user", message);
+  addMessage("user", message, files);
   const turn = newTurn(message);
   // The AI bubble appears at once with typing dots, like the Discovery chat.
   const answer = addMessage("assistant", "");
   try {
     const res = await fetch("api/chat", withSession({
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, attachments: files }),
     }));
     if (res.status === 429) {
       $("notice").textContent = t.busy;
@@ -226,10 +302,22 @@ async function main() {
     e.preventDefault();
     if (!$("send").disabled) $("composer").requestSubmit();
   });
+  if (config.attachments !== false) {
+    $("attach").hidden = false;
+    $("attach").setAttribute("aria-label", t.attach);
+    $("attach").title = t.attach;
+    $("file").accept = ACCEPT;
+    $("attach").onclick = () => $("file").click();
+    $("file").onchange = () => {
+      const files = Array.from($("file").files ?? []);
+      $("file").value = "";
+      void addFiles(files);
+    };
+  }
   $("composer").onsubmit = (e) => {
     e.preventDefault();
     const message = $("input").value.trim();
-    if (!message) return;
+    if (!message && !pending.some((p) => p.status === "ready")) return;
     $("input").value = "";
     void send(message);
   };
