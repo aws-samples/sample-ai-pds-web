@@ -207,6 +207,7 @@ export function ReadinessPanel({
           <li>{t("handoff.contains.ledger")}</li>
           <li>{t("handoff.contains.originals")}</li>
           <li>{t("handoff.contains.design")}</li>
+          <li>{t("handoff.contains.aiTool")}</li>
         </ul>
         <p className="mt-1">{t("handoff.contains.noSource")}</p>
       </div>

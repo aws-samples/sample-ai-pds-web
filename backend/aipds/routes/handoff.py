@@ -201,7 +201,7 @@ async def get_handoff_package(pid: str):
     if view.files:
         skill_files = await _skill_files(pid, paths)
         _fresh_fixed_files(pid, view.files, design=bool(await _design(pid, paths)),
-                           skill_dirs=_skill_dirs(skill_files))
+                           skill_dirs=_skill_dirs(skill_files), track=_track(paths, skill_files))
         # The tab shows what the zip will hold: the skill-form bundle's documents too. The
         # skills' other files (scripts, data) are only in the zip — the tab renders Markdown.
         view.files.update({path: data.decode("utf-8", "replace")
@@ -223,23 +223,29 @@ def _skill_dirs(skill_files: dict[str, bytes]) -> list[str]:
                   if path == "fidelity.md" or path.endswith("/fidelity.md"))
 
 
+def _track(paths: list[str], skill_files: dict[str, bytes]) -> package.Track:
+    """How the package says to start (package.track), from the specs and the bundles the zip holds."""
+    return package.track(len(discover_prototypes(paths)), _skill_dirs(skill_files),
+                         any(p == "mcp-spec.md" or p.endswith("/mcp-spec.md") for p in skill_files))
+
+
 def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
-                       skill_dirs: list[str] | None = None) -> None:
+                       skill_dirs: list[str] | None = None, track: package.Track = "app") -> None:
     """Rewrites the start prompt, the project rules and the README from what the zip holds now. What is stored is
     the text at build time, so this keeps them consistent with the downloaded zip — the
     folder name in the start prompt (even for packages built before the naming rule changed)
     and, in the README, whether there is a `design/` folder to point at. `skill_dirs` is where
-    skill-form bundles sit, so all three point at them (empty: none). All are fixed text,
-    with no model."""
-    language = app_module.project_language(pid)
-    folder = package.archive_folder(pid)
-    skill_dirs = skill_dirs or []
-    if package.START_PROMPT in files:
-        files[package.START_PROMPT] = package.start_prompt(language, folder, skill_dirs)
-        # The start prompt asks for the project rules, so a package built before they existed gets them too.
-        files[package.PROJECT_RULES] = package.project_rules(language, folder, skill_dirs)
-    if package.README in files:
-        files[package.README] = package.readme(language, design=design, skill_dirs=skill_dirs)
+    skill-form bundles sit, so all three point at them (empty: none). `track` decides which of them
+    ship: on the `skills` track `rollout.md` replaces the AI-DLC files. The forms are read now, not
+    at build time, so a reset that changed a form since shows here and in the zip alike. All are
+    fixed text, with no model."""
+    fixed = package.fixed_files(app_module.project_language(pid), package.archive_folder(pid), design=design,
+                                skill_dirs=skill_dirs or [], track=track, present=list(files))
+    for name, text in fixed.items():
+        if text is None:
+            files.pop(name, None)
+        else:
+            files[name] = text
 
 
 async def _design(pid: str, paths: list[str]) -> dict[str, bytes]:
@@ -292,7 +298,8 @@ async def download_handoff_package(pid: str):
     design = await _design(pid, paths)
     # Skill-form prototypes add their bundle (handoff/skill_bundle.py); none adds nothing.
     skill_files = await _skill_files(pid, paths)
-    _fresh_fixed_files(pid, built, design=bool(design), skill_dirs=_skill_dirs(skill_files))
+    _fresh_fixed_files(pid, built, design=bool(design), skill_dirs=_skill_dirs(skill_files),
+                       track=_track(paths, skill_files))
     raw = package.archive_originals(
         await package.read_sources(ws.runner.read_file, package.archive_candidates(paths)))
     uploads = await s3.list(_UPLOADS)
