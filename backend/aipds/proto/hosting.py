@@ -13,6 +13,7 @@ import logging
 
 from aipds.proto.design_choice import effective_profile
 from aipds.proto.design_sync import sync_design, theme_copies
+from aipds.pathsafe import beneath
 from aipds.proto.host import HostInfo
 from aipds.proto.store import PrototypeStore
 
@@ -233,7 +234,7 @@ async def stop_prototype(pid: str, slug: str) -> None:
     from aipds.proto import solution_form
     await app_module.proto_host().stop(pid, slug)
     if await solution_form.form_of(app_module.s3_store_factory(pid), slug) in solution_form.SKILL_FORMS:
-        await _archive_conversations(pid, slug, app_module._proto_root() / pid / slug / "prototype")
+        await _archive_conversations(pid, slug, beneath(app_module._proto_root(), pid, slug, "prototype"))
     store = prototype_store(pid)
     if store is not None:
         await store.clear_desired(slug)

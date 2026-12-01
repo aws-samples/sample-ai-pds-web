@@ -28,7 +28,7 @@ from aipds.models import AgentEvent
 from aipds.parsers.proto_spec import spec_name
 from aipds.parsers.redaction import redact_credentials
 from aipds.launcher import LauncherUnavailable
-from aipds.pathsafe import reject_unsafe_segment
+from aipds.pathsafe import beneath, reject_unsafe_segment
 from aipds.proto.reset_evidence import snapshot_before_reset
 from aipds.proto.session import has_build_output, purge_session_state
 from aipds.proto.history import load_context, load_history, record_opening
@@ -210,7 +210,9 @@ def _prototype_dir(pid: str, slug: str) -> Path:
     that into a 502 while the card said 빌드 완료.
     """
     import aipds.app as app_module
-    return app_module._proto_root() / pid / slug / "prototype"
+    # `beneath` validates each segment and states the containment in a form static analysis
+    # recognises (pathsafe.beneath) — pid and slug come from the URL.
+    return beneath(app_module._proto_root(), pid, slug, "prototype")
 
 
 def _local_build_exists(pid: str, slug: str) -> bool:
@@ -822,7 +824,7 @@ async def reset_prototype(pid: str, slug: str):
     # archived first — best effort: the archive is refreshed on every start and stop already.
     if not failures:
         from aipds.proto.hosting import _archive_conversations
-        await _archive_conversations(pid, slug, app_module._proto_root() / pid / slug / "prototype")
+        await _archive_conversations(pid, slug, beneath(app_module._proto_root(), pid, slug, "prototype"))
 
     # Keep what Discovery cites (survey, change history, the validated source) before any of it
     # is deleted; if that copy fails, nothing is deleted (proto/reset_evidence.py header).
@@ -1020,7 +1022,7 @@ async def create_variant(pid: str, slug: str, body: VariantBody):
         from aipds.proto import skill_runtime
         try:
             await asyncio.to_thread(skill_runtime.sync,
-                                    app_module._proto_root() / pid / vid / "prototype",
+                                    beneath(app_module._proto_root(), pid, vid, "prototype"),
                                     app_module.project_language(pid))
         except Exception:
             _log.exception("cloning the skill runtime template failed: %s/%s", pid, vid)
@@ -1080,7 +1082,7 @@ async def get_preview_activity(pid: str, slug: str):
     s3 = app_module.s3_store_factory(pid)
     if await solution_form.form_of(s3, slug) not in solution_form.SKILL_FORMS:
         return {"conversations": []}
-    await _archive_conversations(pid, slug, app_module._proto_root() / pid / slug / "prototype")
+    await _archive_conversations(pid, slug, beneath(app_module._proto_root(), pid, slug, "prototype"))
     turns = await skill_runtime.archived_turns(s3, slug)
     return {"conversations": skill_runtime.conversations_view(turns)[:50]}
 
@@ -1145,7 +1147,7 @@ async def put_solution_form(pid: str, slug: str, body: solution_form.Decision):
         from aipds.proto import skill_runtime
         try:
             await asyncio.to_thread(skill_runtime.sync,
-                                    app_module._proto_root() / pid / slug / "prototype",
+                                    beneath(app_module._proto_root(), pid, slug, "prototype"),
                                     app_module.project_language(pid))
         except Exception:
             _log.exception("cloning the skill runtime template failed: %s/%s", pid, slug)

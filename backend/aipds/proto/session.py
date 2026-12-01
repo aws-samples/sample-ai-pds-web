@@ -32,7 +32,7 @@ from aipds.proto.build_guard import user_url_hosts
 from aipds.proto.design_choice import effective_profile
 from aipds.proto.design_sync import sync_design
 from aipds.proto.hosting import restore_local
-from aipds.pathsafe import unlink_beneath, write_beneath
+from aipds.pathsafe import beneath, unlink_beneath, write_beneath
 from aipds.s3store import S3StoreLike
 from aipds.proto import layout
 
@@ -326,7 +326,9 @@ class PrototypeSession:
         return handoff_key(self.slug)
 
     def build_dir(self) -> Path:
-        return self._build_root / self.project_id / self.slug
+        # pid and slug come from the URL; `beneath` validates both and states the containment
+        # in a form static analysis recognises (pathsafe.beneath).
+        return beneath(self._build_root, self.project_id, self.slug)
 
     # ---- durable session id ----
 
