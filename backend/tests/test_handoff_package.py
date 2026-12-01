@@ -1052,7 +1052,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
         mandated = rules.split("## Mandated\n")[1]
         lines = [l for l in (forbidden + mandated).splitlines() if l.strip()]
         assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in lines)
-        assert forbidden.count("NEVER ") == 6 and "./x-handoff/skill/" in forbidden
+        assert forbidden.count("NEVER ") == 7 and "./x-handoff/skill/" in forbidden
         assert "./x-handoff/mcp-spec.md" in mandated and "./x-handoff/record-rules.md" in mandated
         assert plain_rules.split("## Mandated\n")[1].strip() in mandated
         assert not [f for f in package.lint(rules, language=language) if f.kind == "tech"]
@@ -1674,3 +1674,103 @@ def test_specs_without_variants_are_not_held(env):
     _seed(client, "pkg-plain", {p: f"# {p}\n" for p in B})
     state = client.get("/projects/pkg-plain/handoff/readiness").json()
     assert state["blockers"] == [] and state["unadopted"] == []
+
+
+# ---- tracks: what the package says to start with, by the adopted forms ----
+
+def test_the_track_follows_the_forms_of_every_prototype():
+    assert package.track(1, [], False) == "app"
+    # Mixed forms: an app is still to be built, so AI-DLC builds the product.
+    assert package.track(2, [""], True) == "app" and package.track(2, [""], False) == "app"
+    assert package.track(1, [""], True) == "ai-tool"
+    assert package.track(2, ["a/", "b/"], True) == "ai-tool"
+    assert package.track(1, [""], False) == "skills"
+    assert package.track(2, ["a/", "b/"], False) == "skills"
+
+
+def test_on_the_ai_tool_track_every_request_says_to_build_the_connections_not_an_app():
+    for language, word in (("ko", "새 화면이나 앱은 만들지 마세요"), ("en", "do not build new screens or an app")):
+        requests = re.findall(r"```text\n(.+?)\n```",
+                              package.start_prompt(language, "x-handoff", [""], "ai-tool"), re.DOTALL)
+        assert len(requests) == 4 and all(word in r and "./x-handoff/mcp-spec.md" in r for r in requests)
+        # Mixed forms keep the product request: an app is still to be built.
+        assert word not in package.start_prompt(language, "x-handoff", [""], "app")
+        assert word not in package.start_prompt(language, "x-handoff")
+
+
+def test_on_the_skills_track_the_rollout_guide_replaces_the_aidlc_files():
+    present = [package.README, package.START_PROMPT, package.PROJECT_RULES, package.VISION]
+    for language in ("ko", "en"):
+        fixed = package.fixed_files(language, "x-handoff", design=False, skill_dirs=[""], track="skills",
+                                    present=present)
+        assert fixed[package.START_PROMPT] is None and fixed[package.PROJECT_RULES] is None
+        guide, readme = fixed[package.ROLLOUT], fixed[package.README]
+        assert "AI-DLC" in guide and "/aidlc" not in guide and "`skill/`" in guide and "`fidelity.md`" in guide
+        assert "./x-handoff/" not in guide   # read from inside the unpacked folder
+        assert package._labels(language)["before"] in guide
+        assert "`rollout.md`" in readme and "start-prompt.md" not in readme and "project-rules.md" not in readme
+        assert "technical-environment.md" not in readme and "`fidelity.md`" in readme
+        assert not [f for f in package.lint(guide, language=language) if f.kind == "tech"]
+    several = package.rollout("ko", "x-handoff", ["a/", "b/"])
+    assert "`<폴더>/skill/`" in several and "`a`, `b`" in several
+    # The other tracks ship the AI-DLC files and no guide.
+    app = package.fixed_files("ko", "x-handoff", design=False, skill_dirs=[], track="app", present=present)
+    assert package.ROLLOUT not in app and app[package.START_PROMPT] == package.start_prompt("ko", "x-handoff")
+
+
+def _skill_form(**kw):
+    from aipds.proto.solution_form import SolutionForm
+    return SolutionForm(memo="m", decided_at="t", **kw)
+
+
+def test_the_vision_prompt_knows_which_prototypes_are_ai_tools():
+    """The model wrote a prototype validated as skills in the users' AI tool as an app — screens, page journeys,
+    integrations it never had. The form goes into the facts and rule 11 says how to write it."""
+    state = assess(B, {})
+    plain = package.build_prompt(language="en", readiness=state, record=supplement.Supplement(), sources={})
+    assert "\n11. " not in plain and "rolls the skills out" not in plain
+    assert all("form" not in p for p in _facts(plain)["prototypes"])
+
+    one = {"customer-inquiry-triage": _skill_form(form="ai-tool", no_tools=True, target_tools=["claude"])}
+    prompt = package.build_prompt(language="en", readiness=state, record=supplement.Supplement(), sources={},
+                                  forms=one)
+    assert "\n11. " in prompt and "not a new app" in prompt
+    facts = {p["spec"]: p for p in _facts(prompt)["prototypes"]}
+    [triage] = [p for spec, p in facts.items() if "customer-inquiry-triage" in spec]
+    assert "no tool connection" in triage["form"] and triage["the users' AI tools"] == ["Claude"]
+    # One app left: the package still goes to AI-DLC.
+    assert "rolls the skills out" not in prompt
+
+    both = {**one, "flight-disruption-notice": _skill_form(form="ai-tool", no_tools=True)}
+    assert "rolls the skills out" in package.build_prompt(
+        language="en", readiness=state, record=supplement.Supplement(), sources={}, forms=both)
+    connected = {**one, "flight-disruption-notice": _skill_form(
+        form="ai-tool-with-system", record_name="이슈 트래커")}
+    prompt = package.build_prompt(language="en", readiness=state, record=supplement.Supplement(), sources={},
+                                  forms=connected)
+    assert "rolls the skills out" not in prompt
+    assert any(p.get("where records are kept") == "이슈 트래커" for p in _facts(prompt)["prototypes"])
+
+
+def test_every_prototype_a_skill_with_no_tools_ships_a_rollout_guide_instead_of_aidlc(env, tmp_path):
+    client, s3, _ = env
+    _seed(client, "pkg-roll", {p: f"# {p}\n" for p in B})
+    for slug in ("customer-inquiry-triage", "flight-disruption-notice"):
+        client.portal.call(s3.put, f"prototypes/{slug}/solution-form.json", json.dumps({
+            "form": "ai-tool", "no_tools": True, "memo": "사용자가 붙여 넣는다",
+            "target_tools": ["claude"], "decided_at": "2026-01-05T09:00:00Z"}))
+        skill = tmp_path / "pkg-roll" / slug / "prototype" / "skills" / slug
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(f"---\nname: {slug}\n---\n", encoding="utf-8")
+    client.post("/projects/pkg-roll/handoff/package")
+    body = _wait_settled(client, "pkg-roll")
+    assert body["manifest"]["status"] == "ready"
+    files = body["files"]
+    assert package.ROLLOUT in files and package.VISION in files
+    assert package.START_PROMPT not in files and package.PROJECT_RULES not in files
+    assert "`customer-inquiry-triage`, `flight-disruption-notice`" in files[package.ROLLOUT]
+    zipped = _archive(client, "pkg-roll")
+    root = "pkg-roll-handoff/"
+    assert zipped[root + package.ROLLOUT].decode() == files[package.ROLLOUT]
+    assert root + package.START_PROMPT not in zipped and root + package.PROJECT_RULES not in zipped
+    assert root + "customer-inquiry-triage/skill/customer-inquiry-triage/SKILL.md" in zipped

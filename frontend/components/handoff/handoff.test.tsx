@@ -494,6 +494,18 @@ describe("PackagePanel", () => {
     expect(h.onSupplement).toHaveBeenCalled();
   });
 
+  it("points at the rollout guide instead of an AI-DLC request when there is no start prompt", async () => {
+    const { "start-prompt.md": _, ...rest } = READY.files;
+    const pkg = { ...READY, files: { ...rest, "rollout.md": "# skill 배포 안내\n\n대상 AI 도구에 넣습니다.\n" } };
+    expect(fileOrder(pkg.files).slice(0, 2)).toEqual(["README.md", "rollout.md"]);
+    render(<PackagePanel pkg={pkg} generating={false} {...handlers()} openDecisions={2} />);
+    expect(screen.queryByText("AI-DLC 시작 프롬프트")).not.toBeInTheDocument();
+    expect(screen.getByText("AI-DLC 없이 skill 배포")).toBeInTheDocument();
+    expect(screen.getByText(/rollout.md대로 진행하면 배포 전에/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "rollout.md 보기" }));
+    expect(screen.getByText("대상 AI 도구에 넣습니다.")).toBeInTheDocument();
+  });
+
   it("has no open-decision notice when none is open or the count is unknown", () => {
     const { unmount } = render(<PackagePanel pkg={READY} generating={false} {...handlers()} openDecisions={0} />);
     expect(screen.queryByText(/열린 채로 인계됩니다/)).not.toBeInTheDocument();

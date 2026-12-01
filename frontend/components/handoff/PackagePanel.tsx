@@ -10,8 +10,9 @@ import type { FindingKind, PackageView } from "@/lib/api/handoff";
 import type { Dict } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/provider";
 
-/** Order of the file list. Same as the reading order (see README). */
-const ORDER = ["README.md", "start-prompt.md", "project-rules.md", "vision.md", "decisions.md"];
+/** Order of the file list. Same as the reading order (see README). `rollout.md` stands in for the AI-DLC files when every
+ *  prototype is a skill with no tool connection (server package.track). */
+const ORDER = ["README.md", "rollout.md", "start-prompt.md", "project-rules.md", "vision.md", "decisions.md"];
 
 /** A skill-form prototype's bundle documents (server handoff/skill_bundle.py), at the root or under `<prototype>/`. */
 const BUNDLE = /^(.*?)(mcp-spec\.md|record-rules\.md|fidelity\.md|skill\/.+)$/;
@@ -154,13 +155,28 @@ export function PackagePanel({
           <pre className="mt-2 whitespace-pre-wrap break-words text-[12px] text-slate-800 font-mono">{request}</pre>
         </div>
       )}
+      {/* No AI-DLC on the skills track: the rollout guide is the first thing the recipient reads. */}
+      {!request && "rollout.md" in pkg.files && (
+        <div className="flex items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 mb-3 text-[13px] text-violet-900">
+          <div className="flex-1">
+            <b className="block">{t("handoff.pkg.rollout")}</b>
+            <span className="block mt-0.5 text-xs text-violet-700">{t("handoff.pkg.rolloutHint")}</span>
+          </div>
+          <button type="button" onClick={() => setSelected("rollout.md")}
+                  className="text-[13px] text-violet-700 hover:underline whitespace-nowrap">
+            {t("handoff.pkg.rolloutOpen")}
+          </button>
+        </div>
+      )}
       {/* The start request sends these to Requirements Analysis, so the PM meets them again there. Said, not blocked —
           "unknown" is a valid answer and the package may go out with them open. */}
       {!!openDecisions && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 mb-3 text-[13px] text-amber-900">
           <div className="flex-1">
             <b className="block">{t("handoff.pkg.openCarried").replace("{n}", String(openDecisions))}</b>
-            <span className="block mt-0.5">{t("handoff.pkg.openCarriedHint")}</span>
+            <span className="block mt-0.5">
+              {t(request || !("rollout.md" in pkg.files) ? "handoff.pkg.openCarriedHint" : "handoff.pkg.openCarriedHintRollout")}
+            </span>
           </div>
           <button type="button" onClick={onSupplement} className="text-[13px] text-violet-700 hover:underline whitespace-nowrap">
             {t("handoff.check.answerSupplement")}
