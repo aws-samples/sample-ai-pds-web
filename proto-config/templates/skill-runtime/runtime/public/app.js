@@ -5,7 +5,7 @@ import { parse, toDom } from "./markdown.mjs";
 import { shouldSend } from "./keys.mjs";
 const TEXT = {
   ko: {
-    chat: "채팅", send: "보내기", steps: "실행 과정", records: "기록처", newChat: "새 대화",
+    chat: "채팅", send: "보내기", writing: "AI가 답을 쓰는 중", steps: "실행 과정", records: "기록처", newChat: "새 대화",
     placeholder: "실제 업무처럼 요청해 보세요 (Enter 전송, Shift+Enter 줄바꿈)", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
     failed: "답변을 받지 못했습니다. 다시 시도해 주세요.", skill: "skill", tool: "도구",
     denied: "거부됨", input: "입력", output: "출력", references: "함께 읽은 reference",
@@ -14,7 +14,7 @@ const TEXT = {
     fidelity: "이 미리보기는 Claude Agent SDK로 실행됩니다. Claude 계열 도구(Claude Code, Claude 데스크톱, claude.ai)에서는 거의 같게 동작하고, ChatGPT·Kiro·Amazon Quick에서는 근사치입니다. 셸, 파일 접근, 웹 검색은 없고, 데이터는 생성한 표본입니다.",
   },
   en: {
-    chat: "Chat", send: "Send", steps: "Execution", records: "System of record", newChat: "New chat",
+    chat: "Chat", send: "Send", writing: "AI is writing", steps: "Execution", records: "System of record", newChat: "New chat",
     placeholder: "Ask the way you would at work (Enter to send, Shift+Enter for a new line)", busy: "Many conversations are running. Send again in a moment.",
     failed: "No answer came back. Try again.", skill: "skill", tool: "tool", thinking: "thinking",
     denied: "denied", input: "Input", output: "Output", references: "Reference files loaded",
@@ -39,13 +39,32 @@ function renderMarkdown(node, text) {
   node.replaceChildren(toDom(parse(text)));
 }
 
+/** One chat row: the user's bubble on the right; the AI's (and errors) after an "AI" avatar on
+ *  the left, as in the Discovery chat. Returns the bubble. */
 function addMessage(role, text) {
+  const row = el("div", `row ${role === "user" ? "user" : "ai"}`);
   const n = el("div", `msg ${role}`);
   // The user's own words stay as typed; the assistant's answer is Markdown.
-  if (role === "assistant") { n.classList.add("md"); renderMarkdown(n, text); } else n.textContent = text;
-  $("messages").append(n);
+  if (role === "assistant") {
+    n.classList.add("md");
+    if (text) renderMarkdown(n, text); else n.append(typingDots());
+  } else n.textContent = text;
+  if (role !== "user") {
+    const avatar = el("span", "avatar", "AI");
+    avatar.setAttribute("aria-hidden", "true");
+    row.append(avatar);
+  }
+  row.append(n);
+  $("messages").append(row);
   $("messages").scrollTop = $("messages").scrollHeight;
   return n;
+}
+
+function typingDots() {
+  const dots = el("span", "typing");
+  dots.setAttribute("aria-label", t.writing);
+  dots.append(el("span"), el("span"), el("span"));
+  return dots;
 }
 
 function appendAnswer(node, text) {
@@ -129,13 +148,19 @@ async function send(message) {
   $("send").disabled = true;
   addMessage("user", message);
   const turn = newTurn(message);
-  let answer = null;
+  // The AI bubble appears at once with typing dots, like the Discovery chat.
+  const answer = addMessage("assistant", "");
   try {
     const res = await fetch("api/chat", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ message }),
     });
-    if (res.status === 429) { $("notice").textContent = t.busy; turn.remove(); return; }
+    if (res.status === 429) {
+      $("notice").textContent = t.busy;
+      turn.remove();
+      answer.closest(".row").remove();
+      return;
+    }
     if (!res.ok || !res.body) throw new Error(String(res.status));
     const reader = res.body.getReader();
     const dec = new TextDecoder();
@@ -150,10 +175,8 @@ async function send(message) {
         buf = buf.slice(i + 2);
         if (!line.startsWith("data: ")) continue;
         const ev = JSON.parse(line.slice(6));
-        if (ev.type === "text") {
-          if (!answer) answer = addMessage("assistant", ev.text);
-          else appendAnswer(answer, ev.text);
-        } else if (ev.type === "step") addStep(turn, ev);
+        if (ev.type === "text") appendAnswer(answer, ev.text);
+        else if (ev.type === "step") addStep(turn, ev);
         else if (ev.type === "result") addResult(ev);
         else if (ev.type === "error") addMessage("error", t.failed);
         else if (ev.type === "done") addSummary(turn, ev.summary);
@@ -162,6 +185,8 @@ async function send(message) {
   } catch {
     addMessage("error", t.failed);
   } finally {
+    // A turn that ended without text (only tool calls, or a failure) leaves no empty bubble.
+    if (!answer.dataset.raw && answer.isConnected) answer.closest(".row").remove();
     $("send").disabled = false;
     loadRecords().catch(() => {});
   }
@@ -177,6 +202,7 @@ async function main() {
   $("records-heading").textContent = config.recordName ? `${t.records} · ${config.recordName}` : t.records;
   $("new-chat").textContent = t.newChat;
   $("input").placeholder = t.placeholder;
+  $("send").setAttribute("aria-label", t.send);
   $("fidelity").textContent = t.fidelity;
   for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = t[n.dataset.i18n];
   $("steps").append(el("p", "empty", t.noSteps));
