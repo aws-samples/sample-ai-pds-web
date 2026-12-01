@@ -1015,4 +1015,12 @@ export const en: Record<keyof typeof ko, string> = {
   "form.candidatesOnly": "These are candidates only. The PM picks the form.",
   "form.noTargetTool": "The target users have no AI tool (\"None\"). If you pick an AI tool form, check the rollout plan too.",
   "form.lockedHint": "This prototype has build history, so changing the form needs a reset. The record name and reason can still be edited.",
+  "demo.preview.title": "Preview execution (optional)",
+  "demo.preview.hint": "Pick the conversations used in this demo to attach the skills invoked, tool calls and record writes. You still pick each task's outcome yourself.",
+  "demo.preview.load": "Load preview conversations",
+  "demo.preview.reload": "Load again",
+  "demo.preview.failed": "Could not load the conversations.",
+  "demo.preview.none": "No preview conversations yet.",
+  "demo.preview.line": "{conversations} conversation(s) · {turns} turn(s) · skills {skills} · {tool_calls} tool call(s) · {record_writes} record write(s)",
+  "demo.preview.noSkill": "none invoked",
 };

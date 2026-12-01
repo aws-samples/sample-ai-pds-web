@@ -2826,3 +2826,20 @@ def test_reset_keeps_the_form_decision_and_frees_the_form(proto_env, monkeypatch
     names = {k.split("/", 3)[3] for k in _snapshot_keys(s3)}
     assert "solution-form.json" in names
     assert f"prototypes/{SLUG}/solution-form.json" not in s3.blobs
+
+
+def test_preview_activity_is_empty_for_apps_and_lists_skill_conversations(proto_env, tmp_path):
+    s3 = proto_env["s3"]
+    _seed_spec(s3)
+    url = f"/projects/{PID}/prototypes/{SLUG}/preview-activity"
+    assert client.get(url).json() == {"conversations": []}
+    s3.blobs[f"prototypes/{SLUG}/solution-form.json"] = json.dumps(
+        {"form": "ai-tool", "memo": "x", "decided_at": "t"})
+    conv = tmp_path / PID / SLUG / "prototype" / ".runtime-home" / "conversations"
+    conv.mkdir(parents=True)
+    (conv / f"{'b' * 32}.jsonl").write_text(json.dumps({
+        "at": "2026-01-05T09:00:00Z", "user": "SM-1001?", "summary": {
+            "skills": ["return-check"], "toolCalls": 1, "recordWrites": 0}}) + "\n")
+    rows = client.get(url).json()["conversations"]
+    assert rows[0]["turns"] == 1 and rows[0]["skills"] == ["return-check"]
+    assert f"demo-records/{SLUG}/preview-conversations/{'b' * 32}.jsonl" in s3.blobs

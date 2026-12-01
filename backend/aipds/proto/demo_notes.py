@@ -60,10 +60,23 @@ class TaskResult(BaseModel):
     validates: str = Field(default="", max_length=120)
 
 
+class PreviewSummary(BaseModel):
+    """What a skill-form preview did during the demo (proto/skill_runtime.summarize), attached by
+    the person recording it. Counts only — the conversations themselves stay in the archive.
+    Whether the demo went well is still the outcome they pick per task."""
+    conversations: int = Field(ge=0, le=1000)
+    turns: int = Field(ge=0, le=10000)
+    skills: list[str] = Field(default_factory=list, max_length=20)
+    tool_calls: int = Field(ge=0, le=100000)
+    record_writes: int = Field(ge=0, le=100000)
+
+
 class DemoRecordIn(BaseModel):
     participants: list[Participant] = Field(min_length=1, max_length=10)
     tasks: list[TaskResult] = Field(default_factory=list, max_length=20)
     notes: str = Field(default="", max_length=4000)
+    #: Only skill-form prototypes have one; None keeps a record exactly as before.
+    preview: PreviewSummary | None = None
 
 
 class DemoRecord(DemoRecordIn):
@@ -111,6 +124,10 @@ _LABELS = {
         "validates": "검증 대상",
         "gen": "gen {gen}", "no_gen": "세대 미상",
         "done": "완료", "stuck": "막힘", "skipped": "시도 안 함",
+        "preview": "미리보기 실행 과정",
+        "preview_line": ("대화 {conversations}개 · 턴 {turns}회 · 불린 skill {skills} · "
+                         "도구 호출 {tool_calls}회 · 기록처 쓰기 {record_writes}건"),
+        "none": "없음",
     },
     "en": {
         "title": "# Demo notes",
@@ -123,6 +140,10 @@ _LABELS = {
         "validates": "Validates",
         "gen": "gen {gen}", "no_gen": "generation unknown",
         "done": "Done", "stuck": "Stuck", "skipped": "Not tried",
+        "preview": "Preview execution",
+        "preview_line": ("{conversations} conversation(s) · {turns} turn(s) · skills invoked: "
+                         "{skills} · {tool_calls} tool call(s) · {record_writes} record write(s)"),
+        "none": "none",
     },
 }
 
@@ -141,6 +162,12 @@ def render(records: list[DemoRecord], language: str) -> str:
         who = ", ".join(f"{p.role} {p.count}" for p in r.participants)
         parts += [f"## {when} · {gen}", "",
                   f"- **{L['participants']}**: {who} ({L['total'].format(n=total)})"]
+        if r.preview is not None:
+            p = r.preview
+            parts.append(f"- **{L['preview']}**: " + L["preview_line"].format(
+                conversations=p.conversations, turns=p.turns,
+                skills=", ".join(p.skills) or L["none"], tool_calls=p.tool_calls,
+                record_writes=p.record_writes))
         if r.tasks and any(t.validates.strip() for t in r.tasks):
             # The column appears only when a task carries it, so records written by hand
             # (or before the field existed) keep their three-column table.

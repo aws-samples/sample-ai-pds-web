@@ -955,6 +955,24 @@ async def suggest_demo_tasks(pid: str, slug: str, body: DemoTasksBody | None = N
     return _demo_tasks_view(suggestion, False, False)
 
 
+# ---- skill preview activity (proto/skill_runtime.py) ----
+
+@router.get("/projects/{pid}/prototypes/{slug}/preview-activity")
+async def get_preview_activity(pid: str, slug: str):
+    """The skill preview's conversations, for attaching an execution summary to a demo record.
+    Archives what the running preview wrote since the last start or stop first."""
+    import aipds.app as app_module
+    from aipds.proto import skill_runtime
+    from aipds.proto.hosting import _archive_conversations
+    _require_registered(pid)
+    s3 = app_module.s3_store_factory(pid)
+    if await solution_form.form_of(s3, slug) not in solution_form.SKILL_FORMS:
+        return {"conversations": []}
+    await _archive_conversations(pid, slug, app_module._proto_root() / pid / slug / "prototype")
+    turns = await skill_runtime.archived_turns(s3, slug)
+    return {"conversations": skill_runtime.conversations_view(turns)[:50]}
+
+
 # ---- solution form (proto/solution_form.py) ----
 
 class FormSuggestBody(BaseModel):

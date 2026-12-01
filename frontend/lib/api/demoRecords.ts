@@ -14,10 +14,49 @@ export interface DemoTask {
   validates?: string;
 }
 
+/** What a skill-form preview did during the demo (backend demo_notes.PreviewSummary). */
+export interface PreviewSummary {
+  conversations: number;
+  turns: number;
+  skills: string[];
+  tool_calls: number;
+  record_writes: number;
+}
+
 export interface DemoRecordInput {
   participants: DemoParticipant[];
   tasks: DemoTask[];
   notes: string;
+  /** Only skill-form prototypes; absent keeps the record as before. */
+  preview?: PreviewSummary | null;
+}
+
+/** One preview conversation (backend skill_runtime.conversations_view). */
+export interface PreviewConversation extends PreviewSummary {
+  id: string;
+  first_at: string | null;
+  last_at: string | null;
+  first_request: string;
+}
+
+export async function getPreviewActivity(pid: string, slug: string): Promise<{
+  conversations: PreviewConversation[];
+}> {
+  return (await apiFetch(
+    `/projects/${encodeURIComponent(pid)}/prototypes/${encodeURIComponent(slug)}/preview-activity`))!;
+}
+
+/** Totals over the picked conversations. */
+export function sumPreview(rows: PreviewConversation[]): PreviewSummary {
+  const skills: string[] = [];
+  for (const r of rows) for (const s of r.skills) if (!skills.includes(s)) skills.push(s);
+  return {
+    conversations: rows.length,
+    turns: rows.reduce((n, r) => n + r.turns, 0),
+    skills: skills.slice(0, 20),
+    tool_calls: rows.reduce((n, r) => n + r.tool_calls, 0),
+    record_writes: rows.reduce((n, r) => n + r.record_writes, 0),
+  };
 }
 
 export interface DemoRecord extends DemoRecordInput {

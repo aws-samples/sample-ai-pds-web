@@ -83,12 +83,19 @@ class Inputs(BaseModel):
     as_built: str | None = None
     history: str | None = None
     pain_points: str | None = None
+    #: The deliverable form (proto/solution_form.py); "app" without a decision.
+    form: str = "app"
+    record_name: str = ""
 
     def key(self) -> str:
         h = hashlib.sha256()
         for part in (self.spec, self.as_built, self.history, self.pain_points):
             h.update((part or "").encode("utf-8"))
             h.update(b"\0")
+        # Only a non-app form joins the key, so suggestions cached before forms existed (and
+        # every app prototype's) keep their key and are not marked stale.
+        if self.form != "app":
+            h.update(f"form:{self.form}:{self.record_name}".encode("utf-8"))
         return h.hexdigest()[:32]
 
 
@@ -113,11 +120,15 @@ async def gather(s3, slug: str) -> Inputs | None:
     history = await _optional(s3, layout.change_history_key(slug))
     if history and len(history) > _HISTORY_CHARS:
         history = history[-_HISTORY_CHARS:]
+    from aipds.proto import solution_form
+    decided = await solution_form.load(s3, slug)
     return Inputs(
         spec=spec,
         as_built=await _optional(s3, f"{layout.artifact_dir(slug)}/{SPEC_AS_BUILT}"),
         history=history,
         pain_points=await inputs.pain_points(s3),
+        form=decided.form if decided is not None else "app",
+        record_name=decided.record_name if decided is not None else "",
     )
 
 
@@ -231,6 +242,40 @@ _SECTIONS = {
 }
 
 
+_FORM_SECTION = {
+    "ko": {
+        "ai-tool": ("결과물 형태(PM 결정): 개인 AI 도구 — 앱 화면이 아니라 사용자의 AI 도구에서 쓰는 skill과 "
+                    "모의 MCP다. 과업은 참여자가 채팅으로 요청할 일로 쓰고(예: \"이 주문이 반품되는지 "
+                    "판단하기\"), 화면 조작은 쓰지 않는다. 기대한 요청에 skill이 불리는지가 관찰 대상이다."),
+        "ai-tool-with-system": ("결과물 형태(PM 결정): AI 도구 + 기존 시스템 — 사용자의 AI 도구에서 쓰는 skill과, "
+                                "기존 시스템({record})에 기록을 남기는 모의 MCP다. 과업은 채팅으로 요청할 일로 "
+                                "쓴다. **연속성을 확인하는 과업을 하나 이상 넣는다**(예: \"지난 판정 결과를 "
+                                "불러와 이어서 판단하기\"): 앞 참여자나 앞 과업이 남긴 기록을 다음 과업이 "
+                                "이어받는지, 결과가 기록처에 남는지가 관찰 대상이다."),
+        "pipeline": ("결과물 형태(PM 결정): 파이프라인 대상 — 실제로는 사람이 대화로 다루지 않는 대량 처리다. "
+                     "과업은 판정 로직(규칙, 임계값, 분류)이 맞는지 확인하는 일로 쓴다."),
+        "record_default": "기록처",
+    },
+    "en": {
+        "ai-tool": ("Deliverable form (PM's decision): personal AI tool — not an app screen but a skill "
+                    "and a mock MCP used in the users' AI tool. Write tasks as things a participant asks "
+                    "for in chat (e.g. \"Decide whether this order can be returned\"), not screen "
+                    "operations. What is observed is whether the skill is invoked for the request."),
+        "ai-tool-with-system": ("Deliverable form (PM's decision): AI tool on an existing system — a skill "
+                                "used in the users' AI tool and a mock MCP that writes to the existing "
+                                "system ({record}). Write tasks as chat requests. **Include at least one "
+                                "task that checks continuity** (e.g. \"Load the last review and continue "
+                                "from it\"): what is observed is whether a later task picks up the record "
+                                "an earlier participant or task left, and whether results land in the "
+                                "system of record."),
+        "pipeline": ("Deliverable form (PM's decision): pipeline candidate — in reality a bulk process "
+                     "people do not handle in conversation. Write tasks that check the decision logic "
+                     "(rules, thresholds, classifications)."),
+        "record_default": "the system of record",
+    },
+}
+
+
 def build_prompt(docs: Inputs, language: str = "ko") -> str:
     """The suggestion prompt. Only the documents that exist get a section."""
     lang = language if language in _PROMPTS else "ko"
@@ -240,6 +285,10 @@ def build_prompt(docs: Inputs, language: str = "ko") -> str:
         text = getattr(docs, field)
         if text:
             prompt += f"\n{labels[field]}:\n---\n{text}\n---\n"
+    form_text = _FORM_SECTION[lang].get(docs.form)
+    if form_text:
+        record = docs.record_name.strip() or _FORM_SECTION[lang]["record_default"]
+        prompt += "\n" + form_text.replace("{record}", record) + "\n"
     return prompt
 
 

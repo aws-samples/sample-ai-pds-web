@@ -1060,4 +1060,12 @@ export const ko = {
   "form.candidatesOnly": "후보일 뿐입니다. 형태는 PM이 고릅니다.",
   "form.noTargetTool": "대상 사용자가 쓸 수 있는 AI 도구가 \"없음\"입니다. AI 도구 형태를 고르려면 도입 계획을 함께 확인하세요.",
   "form.lockedHint": "빌드 이력이 있어 형태를 바꾸려면 리셋해야 합니다. 기록처 이름과 이유는 고칠 수 있습니다.",
+  "demo.preview.title": "미리보기 실행 과정 (선택)",
+  "demo.preview.hint": "이번 시연에서 쓴 대화를 고르면 불린 skill, 도구 호출 수, 기록처 쓰기 여부가 기록에 붙습니다. 결과 판단은 과업마다 직접 고릅니다.",
+  "demo.preview.load": "미리보기 대화 불러오기",
+  "demo.preview.reload": "다시 불러오기",
+  "demo.preview.failed": "대화를 불러오지 못했습니다.",
+  "demo.preview.none": "아직 미리보기 대화가 없습니다.",
+  "demo.preview.line": "대화 {conversations}개 · 턴 {turns}회 · skill {skills} · 도구 호출 {tool_calls}회 · 기록처 쓰기 {record_writes}건",
+  "demo.preview.noSkill": "불리지 않음",
 } as const;

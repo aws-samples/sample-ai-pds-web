@@ -233,3 +233,32 @@ async def archived_turns(s3, slug: str) -> list[dict]:
         out.extend({**t, "conversation": sid} for t in parse_turns(text))
     out.sort(key=lambda t: str(t.get("at", "")))
     return out
+
+
+def summarize(turns: list[dict]) -> dict:
+    """Totals over preview turns, in the shape of demo_notes.PreviewSummary."""
+    skills: list[str] = []
+    out = {"conversations": len({t.get("conversation") for t in turns}), "turns": len(turns),
+           "tool_calls": 0, "record_writes": 0}
+    for t in turns:
+        summary = t.get("summary") if isinstance(t.get("summary"), dict) else {}
+        for name in summary.get("skills") or []:
+            if isinstance(name, str) and name not in skills:
+                skills.append(name[:80])
+        out["tool_calls"] += int(summary.get("toolCalls") or 0)
+        out["record_writes"] += int(summary.get("recordWrites") or 0)
+    return {**out, "skills": skills[:20]}
+
+
+def conversations_view(turns: list[dict]) -> list[dict]:
+    """One row per conversation, newest first: when it ran and what it did."""
+    by: dict[str, list[dict]] = {}
+    for t in turns:
+        by.setdefault(str(t.get("conversation")), []).append(t)
+    rows = []
+    for sid, items in by.items():
+        rows.append({"id": sid, "first_at": items[0].get("at"), "last_at": items[-1].get("at"),
+                     "first_request": str(items[0].get("user", ""))[:120],
+                     **summarize(items)})
+    rows.sort(key=lambda r: str(r["last_at"]), reverse=True)
+    return rows

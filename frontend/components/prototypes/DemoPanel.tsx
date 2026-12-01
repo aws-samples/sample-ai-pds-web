@@ -14,9 +14,10 @@
 // Step 6 as evidence.
 import { useCallback, useEffect, useState } from "react";
 import {
-  addDemoRecord, deleteDemoRecord, getDemoTasks, listDemoRecords, suggestDemoTasks,
+  addDemoRecord, deleteDemoRecord, getDemoTasks, getPreviewActivity, listDemoRecords,
+  suggestDemoTasks, sumPreview,
   type DemoOutcome, type DemoParticipant, type DemoRecord, type DemoTask, type DemoTasksView,
-  type SuggestedTask,
+  type PreviewConversation, type PreviewSummary, type SuggestedTask,
 } from "@/lib/api/demoRecords";
 import { useT } from "@/lib/i18n/provider";
 
@@ -34,9 +35,11 @@ const BUILD_POLL_MS = 15_000;
 const input = "rounded-lg border border-slate-200 px-2 py-1 text-xs";
 const smallButton = "px-2 py-1 rounded-lg border border-slate-200 text-xs hover:bg-slate-50 disabled:opacity-50";
 
-export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
+export function DemoPanel({ projectId, slug, readOnly = false, onChanged, form }: {
   projectId: string;
   slug: string;
+  /** The prototype's deliverable form; skill forms can attach the preview's execution summary. */
+  form?: string;
   /** Called after a record is saved or deleted, so the reflect box re-reads the evidence. */
   onChanged?: () => void;
   /** Viewer member — sees the records, cannot add or delete. */
@@ -49,6 +52,22 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
   const [participants, setParticipants] = useState<ParticipantDraft[]>([{ ...EMPTY_PARTICIPANT }]);
   const [tasks, setTasks] = useState<TaskDraft[]>([{ ...EMPTY_TASK }]);
   const [notes, setNotes] = useState("");
+  // Skill-form previews: conversations to pick for the execution summary (backend skill_runtime).
+  const skillForm = form === "ai-tool" || form === "ai-tool-with-system";
+  const [activity, setActivity] = useState<PreviewConversation[] | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [activityError, setActivityError] = useState(false);
+  const pickedRows = (activity ?? []).filter((r) => picked.includes(r.id));
+  const preview: PreviewSummary | null = pickedRows.length ? sumPreview(pickedRows) : null;
+
+  async function loadActivity() {
+    setActivityError(false);
+    try {
+      setActivity((await getPreviewActivity(projectId, slug)).conversations);
+    } catch {
+      setActivityError(true);
+    }
+  }
 
   const reload = useCallback(async () => {
     try {
@@ -139,9 +158,12 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
     setBusy(true);
     setError(null);
     try {
-      await addDemoRecord(projectId, slug,
-        { participants: filledParticipants, tasks: filledTasks, notes: notes.trim() });
+      await addDemoRecord(projectId, slug, {
+        participants: filledParticipants, tasks: filledTasks, notes: notes.trim(),
+        ...(preview ? { preview } : {}),
+      });
       setParticipants([{ ...EMPTY_PARTICIPANT }]);
+      setPicked([]);
       setTasks([{ ...EMPTY_TASK }]);
       setNotes("");
       await reload();
@@ -200,6 +222,7 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
                   {r.tasks.map((x) => `${x.task}: ${t(`demo.outcome.${x.outcome}`)}`).join(" · ")}
                 </p>
               )}
+              {r.preview && <p className="text-slate-500">{previewLine(t, r.preview)}</p>}
             </li>
           ))}
         </ul>
@@ -270,6 +293,34 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
             </button>
           </fieldset>
 
+          {skillForm && (
+            <fieldset className="space-y-1.5" data-testid="preview-activity">
+              <legend className="text-xs font-medium text-slate-700">{t("demo.preview.title")}</legend>
+              <p className="text-[11px] text-slate-500">{t("demo.preview.hint")}</p>
+              <button type="button" className={smallButton} onClick={() => void loadActivity()}>
+                {activity ? t("demo.preview.reload") : t("demo.preview.load")}
+              </button>
+              {activityError && <p className="text-xs text-rose-600">{t("demo.preview.failed")}</p>}
+              {activity && activity.length === 0 && (
+                <p className="text-xs text-slate-500">{t("demo.preview.none")}</p>
+              )}
+              {activity && activity.map((r) => (
+                <label key={r.id} className="flex items-start gap-2 text-xs">
+                  <input type="checkbox" checked={picked.includes(r.id)}
+                         onChange={() => setPicked((p) => p.includes(r.id)
+                           ? p.filter((x) => x !== r.id) : [...p, r.id])} />
+                  <span>
+                    <span className="text-slate-700">
+                      {(r.last_at ?? "").replace("T", " ").slice(0, 16)} · {r.first_request}
+                    </span>
+                    <span className="block text-slate-500">{previewLine(t, r)}</span>
+                  </span>
+                </label>
+              ))}
+              {preview && <p className="text-xs text-violet-700">{previewLine(t, preview)}</p>}
+            </fieldset>
+          )}
+
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700">{t("demo.notes")}</span>
             <textarea className={`${input} w-full h-20`} value={notes} maxLength={4000}
@@ -289,6 +340,15 @@ export function DemoPanel({ projectId, slug, readOnly = false, onChanged }: {
       )}
     </section>
   );
+}
+
+function previewLine(t: ReturnType<typeof useT>, p: PreviewSummary): string {
+  return t("demo.preview.line")
+    .replace("{conversations}", String(p.conversations))
+    .replace("{turns}", String(p.turns))
+    .replace("{skills}", p.skills.length ? p.skills.join(", ") : t("demo.preview.noSkill"))
+    .replace("{tool_calls}", String(p.tool_calls))
+    .replace("{record_writes}", String(p.record_writes));
 }
 
 function SuggestionBox({

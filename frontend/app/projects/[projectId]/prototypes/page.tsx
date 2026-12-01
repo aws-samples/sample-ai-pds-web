@@ -370,6 +370,7 @@ export default function PrototypesPage({ params }: { params: Promise<{ projectId
                 validation feedback for this prototype. */}
             <div className="mt-8 border-t border-slate-100 pt-6">
               <DemoPanel projectId={projectId} slug={surveySlug} readOnly={readOnly}
+                         form={list.data?.prototypes.find((p) => p.slug === surveySlug)?.form}
                          onChanged={bumpEvidence} />
             </div>
             {/* One request for both routes, so neither reaches Discovery alone and overwrites
