@@ -1186,8 +1186,15 @@ def test_a_citation_outside_the_package_is_flagged():
     # A ledger row reference names a row, not a file; it resolves when the ledger is in the package.
     row = "[decisions.md · go-to-market/gtm-questions.md Q13]"
     assert package._unresolved(f"값 {row}", {package.LEDGER}) == []
-    assert package._unresolved(f"값 {row}", {"discovery-document.md"}) == [
-        "decisions.md", "go-to-market/gtm-questions.md"]
+    assert package._unresolved(f"값 {row}", {"discovery-document.md"}) == ["decisions.md"]
+    # A path in the heading after "·" is the original's words, not the cited file — observed: a shipped file whose
+    # heading names a question file the package leaves out.
+    heading = "[prototype/validation-results.md · 사용자 확인 (2026-12-01, `validation-results-questions.md`)]"
+    assert package._unresolved(f"값 {heading}", {"prototype/validation-results.md"}) == []
+    # Several citations in one bracket: each cited file is checked.
+    both = "[discovery-document.md · 출시 계획; prototype/validation-plan.md · 범위, go-to-market/gtm.md · Q1]"
+    assert package._unresolved(both, {"discovery-document.md"}) == [
+        "prototype/validation-plan.md", "go-to-market/gtm.md"]
     # Nothing to check against without the loaded set.
     assert package._unresolved("[x.md · y]", set()) == []
 

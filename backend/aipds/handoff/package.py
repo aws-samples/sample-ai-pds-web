@@ -1041,25 +1041,23 @@ def _lint_words(line: str, number: int) -> list[Finding]:
 
 
 _BRACKETED = re.compile(r"\[([^\[\]]+)\]")
-_CITED_PATH = re.compile(r"[\w./-]+\.md\b")
+#: The file a citation names: the path that opens the bracket or follows a `;` or `,` between citations. A path anywhere else
+#: is part of what comes after "·" — a section heading copied as rule 6 asks, or a ledger row reference — and not a file
+#: the citation points at. Observed (a workshop run): a validation-results heading read "사용자 확인 (2026-12-01,
+#: `validation-results-questions.md`)"; the citation of that shipped file was flagged for the question file in its heading,
+#: and regenerating could not clear it, since the heading is the original's.
+_CITED_PATH = re.compile(r"(?:^|[;,])\s*([\w./-]+\.md)\b")
 
 
 def _unresolved(line: str, known: set[str]) -> list[str]:
-    """Paths cited in square brackets on one line that are not in the package. A ledger citation's row reference
-    (`decisions.md · go-to-market/gtm-questions.md Q13`) names a ledger row, not a file, so it is skipped — the ledger itself
-    must be known. The open-decision table's source cells have no brackets; `_lint_open` checks them. Without a known set there
-    is nothing to check against."""
+    """Files cited in square brackets on one line that are not in the package. Only the cited file of each citation counts
+    (`_CITED_PATH`): a ledger citation (`decisions.md · go-to-market/gtm-questions.md Q13`) names a ledger row after "·", and
+    resolves when the ledger is in the package. The open-decision table's source cells have no brackets; `_lint_open` checks
+    them. Without a known set there is nothing to check against."""
     if not known:
         return []
-    out: list[str] = []
-    for match in _BRACKETED.finditer(line):
-        body = match.group(1)
-        if LEDGER in known:
-            body = re.sub(rf"{re.escape(LEDGER)}\s*·\s*[\w./-]+\.md", LEDGER, body)
-        for path in _CITED_PATH.findall(body):
-            if not _grounded(path, known):
-                out.append(path)
-    return out
+    return [path for match in _BRACKETED.finditer(line)
+            for path in _CITED_PATH.findall(match.group(1)) if not _grounded(path, known)]
 
 
 # ---- Rewriting flagged lines ----
