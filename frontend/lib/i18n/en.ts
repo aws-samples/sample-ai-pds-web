@@ -977,7 +977,7 @@ export const en: Record<keyof typeof ko, string> = {
   "workContext.toolClaude": "Claude",
   "workContext.toolChatgpt": "ChatGPT",
   "workContext.toolKiro": "Kiro",
-  "workContext.toolQuick": "Amazon Quick",
+  "workContext.toolQuick": "AWS Quick",
   "workContext.toolNone": "None",
   "workContext.toolUnknown": "Unknown",
   "workContext.toolsNote": "Note (e.g. rollout under review)",

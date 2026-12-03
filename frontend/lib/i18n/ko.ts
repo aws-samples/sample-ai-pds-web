@@ -1022,7 +1022,7 @@ export const ko = {
   "workContext.toolClaude": "Claude",
   "workContext.toolChatgpt": "ChatGPT",
   "workContext.toolKiro": "Kiro",
-  "workContext.toolQuick": "Amazon Quick",
+  "workContext.toolQuick": "AWS Quick",
   "workContext.toolNone": "없음",
   "workContext.toolUnknown": "모름",
   "workContext.toolsNote": "메모 (예: 사내 도입 검토 중)",

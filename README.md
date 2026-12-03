@@ -43,7 +43,7 @@ browser, with nothing to install on the participants' machines. For the other im
 | Implementation | Repository |
 |---|---|
 | **Web application** (this repo) | [aws-samples/sample-ai-pds-web](https://github.com/aws-samples/sample-ai-pds-web) |
-| **Desktop assistants** — Amazon Quick Desktop, Claude Desktop | [aws-samples/sample-ai-pds-desktop](https://github.com/aws-samples/sample-ai-pds-desktop) |
+| **Desktop assistants** — AWS Quick Desktop, Claude Desktop | [aws-samples/sample-ai-pds-desktop](https://github.com/aws-samples/sample-ai-pds-desktop) |
 | **Agentic IDEs** — Kiro, Claude Code | [aws-samples/sample-ai-plc](https://github.com/aws-samples/sample-ai-plc) |
 
 The `PROTOTYPE-*.md` files use the same format in every implementation. A spec generated here can be

@@ -70,7 +70,7 @@ say "I want to go back to the previous stage" or "let's skip this" in chat and i
       kind: "details",
       summary: "Where AI-PDS Web sits among the AI-PDS implementations",
       md: `AI-PDS (AI-Driven Product Discovery and Strategy) is a framework with several
-implementations — this web app, desktop assistants (Amazon Quick Desktop, Claude Desktop) and
+implementations — this web app, desktop assistants (AWS Quick Desktop, Claude Desktop) and
 agentic IDEs (Kiro, Claude Code). They all run the same AI-PLC Discovery workflow and write
 \`PROTOTYPE-*.md\` in the same format, so a spec made in one can be built in another.
 

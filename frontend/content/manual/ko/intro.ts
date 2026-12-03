@@ -68,7 +68,7 @@ export const intro: ManualSection = {
       kind: "details",
       summary: "AI-PDS 구현들 사이에서 AI-PDS Web의 위치",
       md: `AI-PDS(AI-Driven Product Discovery and Strategy)는 여러 구현을 가진 프레임워크입니다 —
-이 웹 앱, 데스크톱 어시스턴트(Amazon Quick Desktop, Claude Desktop), Agentic IDE(Kiro, Claude Code).
+이 웹 앱, 데스크톱 어시스턴트(AWS Quick Desktop, Claude Desktop), Agentic IDE(Kiro, Claude Code).
 모두 같은 AI-PLC Discovery 워크플로를 따르고 \`PROTOTYPE-*.md\`를 같은 형식으로 쓰므로, 한 곳에서
 만든 명세를 다른 곳에서 빌드할 수 있습니다.
 

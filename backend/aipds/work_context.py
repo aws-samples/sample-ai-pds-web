@@ -27,6 +27,7 @@ _log = logging.getLogger(__name__)
 
 KEY = "work-context.json"
 
+# "amazon-quick" is the stored value from before Amazon Quick became AWS Quick; only the labels changed.
 AiTool = Literal["claude", "chatgpt", "kiro", "amazon-quick", "none", "unknown"]
 AI_TOOLS: tuple[str, ...] = ("claude", "chatgpt", "kiro", "amazon-quick", "none", "unknown")
 
@@ -68,9 +69,9 @@ async def save(s3, ctx: WorkContext, now: datetime | None = None) -> WorkContext
 
 _TOOL_LABELS = {
     "ko": {"claude": "Claude", "chatgpt": "ChatGPT", "kiro": "Kiro",
-           "amazon-quick": "Amazon Quick", "none": "없음", "unknown": "모름"},
+           "amazon-quick": "AWS Quick", "none": "없음", "unknown": "모름"},
     "en": {"claude": "Claude", "chatgpt": "ChatGPT", "kiro": "Kiro",
-           "amazon-quick": "Amazon Quick", "none": "None", "unknown": "Unknown"},
+           "amazon-quick": "AWS Quick", "none": "None", "unknown": "Unknown"},
 }
 
 _MD = {
