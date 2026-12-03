@@ -80,5 +80,46 @@ may ask for that approval again, as another approval question.`,
 Values that look like API keys or passwords are not recorded. Nothing is summarized or rewritten,
 so this is the file you open when you need what was actually said.`,
     },
+    { kind: "heading", id: "handoff-forms", text: "Development handoff and the deliverable form" },
+    {
+      kind: "md",
+      md: `The **Handoff** tab bundles the Discovery output into a package for the build team. If prototypes have a
+[deliverable form](/manual#solution-form) decided, the package follows those forms. A project with no decision, or with
+every prototype decided as an app, gets exactly the package it got before.
+
+**If you compared variants, adopt one first.** When a spec was [built in several forms](/manual#variants) and none is
+adopted, **Handoff readiness** shows a *Variant adopted* item listing those specs, and the package cannot be generated.
+Press **Go to the comparison** and adopt one. Each spec's adopted variant (the original when there are no variants) goes
+into the package, and the decision ledger (\`decisions.md\`) lists every compared variant, app included, marked
+*adopted* or *compared, not adopted*.
+
+**A prototype adopted as an AI tool** gets a skill bundle assembled by code. The Handoff tab shows the same files as the
+zip.
+
+| File | What it holds |
+|---|---|
+| \`skill/\` | The skills as validated |
+| \`mcp-spec.md\` | Each mock MCP tool with read/write, input schema and output. The real system's endpoint, authentication and permissions are blanks for the build team. Included only when a mock MCP was built |
+| \`record-rules.md\` | AI tool + existing system only. What each write tool records, where, under whose name and with which criteria version |
+| \`fidelity.md\` | How the preview differs from the real AI tools (one line per target tool, attachment formats the preview refused) and how the judged skill calls in the demo notes came out |
+
+Input schemas come from the tool list the preview leaves when it runs. A prototype that was never hosted gets tool names
+only, so run its preview and generate the package again.
+
+**The adopted forms also decide how the package starts.**
+
+| Adopted forms | Package |
+|---|---|
+| At least one app or pipeline (mixed forms included) | The AI-DLC package, as before |
+| Every one an AI tool, some with tools to connect | The AI-DLC package; the start request builds the tool connections, not a new app |
+| Every one a skill validated with no tool connection | \`rollout.md\` (a rollout guide) in place of \`start-prompt.md\` and \`project-rules.md\` |
+
+On the AI-DLC routes, the start request has Requirements Analysis read the skill bundle and not guess the blanks in
+\`mcp-spec.md\`, and the project rules treat the validated skills as validated material rather than a release and forbid
+a new app or screens for a feature validated as an AI tool. With no tools to connect there is no app to build, so the tab
+shows *Skill rollout, without AI-DLC* with **Open rollout.md**. \`rollout.md\` walks through putting the skills into the
+target AI tools and checking them there with the tasks from the demo notes; open PM decisions are then answered before
+rollout instead. The Discovery originals ship on every route.`,
+    },
   ],
 };

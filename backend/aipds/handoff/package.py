@@ -364,7 +364,7 @@ _FORM_FACT = {
                  "every input in the conversation or as an attachment"),
     "ai-tool-with-system": "an AI tool: skills in the users' own AI tool that also leave records in an existing system",
 }
-_TOOL_NAMES = {"claude": "Claude", "chatgpt": "ChatGPT", "kiro": "Kiro", "amazon-quick": "Amazon Quick",
+_TOOL_NAMES = {"claude": "Claude", "chatgpt": "ChatGPT", "kiro": "Kiro", "amazon-quick": "AWS Quick",
                "none": "none at work yet", "unknown": "not known yet"}
 
 

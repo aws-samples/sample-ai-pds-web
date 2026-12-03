@@ -172,6 +172,22 @@ Interview notes, requirement lists and market research go here, and the AI write
 While answering a question form, use **Attach files** in its submit bar. Files attached there go
 with the answers, so answering "I will attach the data" needs no separate chat message.`,
     },
+    { kind: "heading", id: "work-context", text: "Work context (optional)" },
+    {
+      kind: "md",
+      md: `**Work context**, just above the input box on the right, opens a dialog for two facts. The Discovery
+interview does not ask them, but deciding a prototype's [deliverable form](/manual#solution-form) (app, AI tool, or AI
+tool on an existing system) needs them. You can leave it blank.
+
+- **Where do this work's history and state live today?** — a system name (document wiki, issue tracker, approvals,
+  CRM…) or "personal sheets, mail, nowhere"
+- **AI tools the target users can use at work** — Claude · ChatGPT · Kiro · AWS Quick · None · Unknown, plus a note
+
+**Save** alone does not reach the Discovery AI. What you save is read when you press **Get form candidates** on the
+Prototypes tab. To have the Discovery conversation use it as well, press **Put into Discovery as material** — a
+\`work-context.md\` written in the project's document language is added as an attachment chip, and the AI reads it with
+your next message. Like any other attachment, it also goes into the project export.`,
+    },
     { kind: "heading", id: "audit", text: "What gets recorded" },
     {
       kind: "md",

@@ -24,11 +24,11 @@ const TEXT = {
     attachHint: "실데이터·개인정보가 든 파일은 올리지 마세요.",
     resetConfirm: "내 세션을 초기화할까요? 지금까지의 대화는 화면에서 사라지고 새 대화로 시작합니다. 기록처에 남은 내용은 그대로입니다.", steps: "실행 과정", records: "기록처", newChat: "새 대화",
     placeholder: "실제 업무처럼 요청해 보세요 (Enter 전송, Shift+Enter 줄바꿈)", busy: "지금 대화가 많습니다. 잠시 뒤 다시 보내 주세요.",
-    failed: "답변을 받지 못했습니다. 다시 시도해 주세요.", skill: "skill", tool: "도구",
+    failed: "답변을 받지 못했습니다. 다시 시도해 주세요.", skill: "skill", tool: "도구", thinking: "생각",
     denied: "거부됨", input: "입력", output: "출력", references: "함께 읽은 reference",
     summary: (s) => `skill ${s.skills.length ? s.skills.join(", ") : "없음"} · 도구 호출 ${s.toolCalls}회 · 기록처 쓰기 ${s.recordWrites}건`,
     noRecords: "아직 기록이 없습니다.", noSteps: "요청을 보내면 불린 skill과 도구 호출이 여기에 나옵니다.",
-    fidelity: "이 미리보기는 Claude Agent SDK로 실행됩니다. Claude 계열 도구(Claude Code, Claude 데스크톱, claude.ai)에서는 거의 같게 동작하고, ChatGPT·Kiro·Amazon Quick에서는 근사치입니다. 셸, 파일 접근, 웹 검색은 없고, 데이터는 생성한 표본입니다.",
+    fidelity: "이 미리보기는 Claude Agent SDK로 실행됩니다. Claude 계열 도구(Claude Code, Claude 데스크톱, claude.ai)에서는 거의 같게 동작하고, ChatGPT·Kiro·AWS Quick에서는 근사치입니다. 셸, 파일 접근, 웹 검색은 없고, 데이터는 생성한 표본입니다.",
   },
   en: {
     chat: "Chat", send: "Send", writing: "AI is writing",
@@ -52,7 +52,7 @@ const TEXT = {
     denied: "denied", input: "Input", output: "Output", references: "Reference files loaded",
     summary: (s) => `skills ${s.skills.length ? s.skills.join(", ") : "none"} · ${s.toolCalls} tool call(s) · ${s.recordWrites} record write(s)`,
     noRecords: "No records yet.", noSteps: "Skills invoked and tool calls appear here once you send a request.",
-    fidelity: "This preview runs on the Claude Agent SDK. Claude-family tools (Claude Code, Claude desktop, claude.ai) behave almost the same; ChatGPT, Kiro and Amazon Quick are an approximation. There is no shell, file access or web search, and the data is generated samples.",
+    fidelity: "This preview runs on the Claude Agent SDK. Claude-family tools (Claude Code, Claude desktop, claude.ai) behave almost the same; ChatGPT, Kiro and AWS Quick are an approximation. There is no shell, file access or web search, and the data is generated samples.",
   },
 };
 

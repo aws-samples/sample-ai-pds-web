@@ -41,7 +41,7 @@ PC에 설치할 것이 없다. 다른 구현은 [지원하는 구현](#지원하
 | 구현 | 리포지토리 |
 |---|---|
 | **웹 애플리케이션** (이 리포) | [aws-samples/sample-ai-pds-web](https://github.com/aws-samples/sample-ai-pds-web) |
-| **데스크톱 어시스턴트** — Amazon Quick Desktop, Claude Desktop | [aws-samples/sample-ai-pds-desktop](https://github.com/aws-samples/sample-ai-pds-desktop) |
+| **데스크톱 어시스턴트** — AWS Quick Desktop, Claude Desktop | [aws-samples/sample-ai-pds-desktop](https://github.com/aws-samples/sample-ai-pds-desktop) |
 | **Agentic IDE** — Kiro, Claude Code | [aws-samples/sample-ai-plc](https://github.com/aws-samples/sample-ai-plc) |
 
 `PROTOTYPE-*.md` 파일은 모든 구현에서 같은 형식이다. 여기서 만든 명세를 Kiro, Claude Code, 데스크톱

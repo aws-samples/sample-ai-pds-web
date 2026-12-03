@@ -121,7 +121,12 @@ never erases it. If you heard feedback outside the survey or have interview note
 [attach](/manual#attach) them too.
 
 If a hypothesis was contradicted, the point of the loop is not to stop at editing the document —
-change the prototype too ([continue improving](/manual#complete-card)) and ask again.`,
+change the prototype too ([continue improving](/manual#complete-card)) and ask again.
+
+If the same spec was built as [variants by form](/manual#variants), a note takes the place of this box on a variant card, and on the original card until
+one is adopted or when another variant was adopted. A variant's
+evidence goes to Discovery from the comparison table under the original card, with **Reflect the comparison in
+Discovery** once one variant is adopted.`,
     },
     { kind: "heading", id: "demo-notes", text: "Demo notes" },
     {
@@ -152,6 +157,26 @@ compared per pain point for agreement or disagreement. Untick anything to leave 
 survey still collecting answers, or a demo of an older build. A left-out file is named in the request
 as left out, so whatever \`validation-results.md\` already says from it stays. Records survive a prototype reset. Recording is optional; skipping
 validation is still possible.`,
+    },
+    {
+      kind: "md",
+      md: `For a [skill-form](/manual#solution-form) prototype, demo notes carry two more things.
+
+**Skill calls are checked per task**, because a right skill that is never invoked is unusable. **Suggest tasks** gives
+each task the skill it should invoke (**Expected skill**), taken from the prototype's skill list, and adds one off-scope
+task the skills do not cover — its expected skill is *No skill should be invoked*. Tasks come as chat requests, and for
+AI tool + existing system at least one continuity task (picking up a record someone left before) is included. You can
+change the expected skill or leave it at *Not checked*.
+
+Link a task to the preview **Conversation** used in that demo and **Invoked** shows the skills actually invoked. Comparing
+the two and picking the **Call judgment** (Right · Wrong) is up to **the person who watched** — it is never derived and
+starts unpicked, and a task with a linked conversation and an expected skill needs one before saving. You still pick each
+task's outcome (done, stuck, not tried) yourself.
+
+Under **Preview execution (optional)**, **Load preview conversations** lists the archived conversations. Pick the ones
+used in this demo to attach a *N conversation(s) · N turn(s) · skills … · N tool call(s) · N record write(s)* summary to
+the record; the conversations you link to tasks come from the same list. Judged records get an *expected → actual*
+column in \`demo-notes.md\`, and the handoff package's \`fidelity.md\` reports how the judged calls came out.`,
     },
   ],
 };
