@@ -157,6 +157,9 @@ was created with, so there is no per-model split. The same cost also appears on 
 - **Cache hit** is the share of the input sent that was read from cache. Cache reads cost far less than
   plain input, so the higher this is, the cheaper the same conversation runs. A low value most likely
   means turns are more than 5 minutes apart and the cache keeps expiring.
+- Conversations validation participants have in a [skill preview](/manual#skill-preview) count as **Prototype
+  builds** too. Preview conversations are collected when hosting starts or stops, on a reset, and when demo notes load
+  the preview conversations, so they may not show up right away.
 - Counting starts **when this feature is deployed**. Deleting a project deletes its usage too, and
   export/import does not carry it — only what was spent on this instance is counted.`,
     },
