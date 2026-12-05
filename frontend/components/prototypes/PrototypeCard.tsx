@@ -7,7 +7,7 @@
 //   none -> building -> built -> running
 //                          \-------> failed
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 
 import type { HostState, PrototypeInfo, PrototypeState } from "@/lib/api/prototypes";
@@ -26,6 +26,9 @@ import { useT } from "@/lib/i18n/provider";
 const BTN_BASE = "px-3.5 py-2 rounded-lg text-sm font-medium disabled:opacity-50";
 const PRIMARY_BTN = `${BTN_BASE} bg-violet-600 hover:bg-violet-700 text-white disabled:hover:bg-violet-600`;
 const SECONDARY_BTN = `${BTN_BASE} border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:hover:bg-transparent`;
+const PILL = "text-[11px] px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap";
+const NOTICE_ACTION =
+  "shrink-0 px-2.5 py-1 rounded-md border border-amber-300 bg-white text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50";
 const DANGER_BTN = `${BTN_BASE} border border-slate-200 hover:bg-rose-50 text-rose-600 disabled:hover:bg-transparent`;
 
 // Labels are dictionary keys — module constants cannot call hooks, so they are resolved at render.
@@ -115,93 +118,116 @@ export function PrototypeCard({
     && (info.spec_reconcile === "missing" || info.spec_reconcile === "stale");
 
   return (
-    <div className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 flex items-center gap-3">
+    // Stacked, not side by side: with up to eight buttons in a shrink-0 column on the right,
+    // the info column was squeezed until the status text wrapped mid-phrase and the spec
+    // path truncated to a few characters. Header, notices and actions now each get the
+    // card's full width.
+    <div className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 flex items-start gap-3">
       <span
         className="w-10 h-10 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center text-lg shrink-0"
         aria-hidden="true"
       >
         🧪
       </span>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* The title is the name, and the slug only when there is none. The single-prototype layout's
-              slug is the constant `"prototype"` (backend proto/layout.py), so this fallback
-              produced the same title in every Path A.1 project. The slug itself remains
-              as an identifier and still appears in the reset aria-label and the spec path below. */}
-          <span className="font-medium text-sm truncate">{info.name ?? info.slug}</span>
-          <span
-            className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${
-              phaseKey
-                ? "bg-violet-100 text-violet-700 animate-pulse"
-                : badge.cls
-            }`}
-            // Also tell screen readers it is in progress — a change of text alone
-            // is not read out.
-            aria-live={phaseKey ? "polite" : undefined}
-          >
-            {phaseKey ? t(phaseKey) : badgeLabel}
-          </span>
-          {/* The last hosting start failed. The card still reads `built` (the build is there), and
-              `built` alone said nothing — the user saw "호스팅 시작 실패" (hosting failed to start)
-              once, and after a reload not even that. */}
-          {hostFailed && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full shrink-0 bg-rose-50 text-rose-700">
-              {t("proto.hostFailed")}
-            </span>
-          )}
-          {/* Survey status. **Attached only when `state !== "none"`** — at a stage with nothing
-              to build yet, "no survey" reads like a to-do and becomes noise.
-
-              `has_survey` is needed because `response_count` is the same in two states:
-              0 with no survey, and 0 with a survey that has no responses yet. Observed in
-              ws-n: only 1 of 3 prototypes had a survey, but the cards did not show
-              that, so there was no way to notice the other two were missing. */}
-          {info.state !== "none" && (
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <div className="min-h-10 flex flex-col justify-center">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* The title is the name, and the slug only when there is none. The single-prototype layout's
+                slug is the constant `"prototype"` (backend proto/layout.py), so this fallback
+                produced the same title in every Path A.1 project. The slug itself remains
+                as an identifier and still appears in the reset aria-label and the spec path below. */}
+            <span className="font-medium text-sm truncate">{info.name ?? info.slug}</span>
             <span
-              className={`text-[11px] shrink-0 ${
-                info.has_survey ? "text-slate-500" : "text-amber-600"
+              className={`${PILL} ${
+                phaseKey
+                  ? "bg-violet-100 text-violet-700 animate-pulse"
+                  : badge.cls
               }`}
+              // Also tell screen readers it is in progress — a change of text alone
+              // is not read out.
+              aria-live={phaseKey ? "polite" : undefined}
             >
-              {info.has_survey
-                ? t("proto.surveyResponses").replace("{n}", String(info.response_count))
-                : t("proto.surveyNone")}
+              {phaseKey ? t(phaseKey) : badgeLabel}
             </span>
-          )}
-          {/* The stretch where the running server is older than the source. Links sent to participants stay
-              alive, but what they show is the **previous version** — new code only takes effect after
-              hosting again.
+            {/* The last hosting start failed. The card still reads `built` (the build is there), and
+                `built` alone said nothing — the user saw "호스팅 시작 실패" (hosting failed to start)
+                once, and after a reload not even that. */}
+            {hostFailed && (
+              <span className={`${PILL} bg-rose-50 text-rose-700`}>
+                {t("proto.hostFailed")}
+              </span>
+            )}
+            {/* Survey status. **Attached only when `state !== "none"`** — at a stage with nothing
+                to build yet, "no survey" reads like a to-do and becomes noise.
 
-              **Judged by `preview_stale`, not `session_open`.** Keyed on the session, the warning would
-              vanish the moment the session closes, yet that is exactly when the user is most likely to
-              assume "it has been applied" (the server still serves the previous version).
+                `has_survey` is needed because `response_count` is the same in two states:
+                0 with no survey, and 0 with a survey that has no responses yet. Observed in
+                ws-n: only 1 of 3 prototypes had a survey, but the cards did not show
+                that, so there was no way to notice the other two were missing.
 
-              It **states the cost of the fix too**: hosting again waits for all of npm install →
-              build → server start (observed up to 13 minutes), and participant links are closed
-              during that time. The reason for putting it next to the button rather than adding another
-              confirmation dialog is that this is where it gets read before pressing. */}
-          {info.preview_stale && (
-            <span className="text-[11px] shrink-0 text-amber-600">
-              {t("proto.previewStale")} · {t("proto.rehostDowntime")}
-            </span>
-          )}
+                A pill like the status badge, not bare text: as plain 11px text it ran into
+                the warnings beside it and read as one sentence. */}
+            {info.state !== "none" && (
+              <span
+                className={`${PILL} ${
+                  info.has_survey
+                    ? "bg-slate-100 text-slate-600"
+                    : "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200"
+                }`}
+              >
+                {info.has_survey
+                  ? t("proto.surveyResponses").replace("{n}", String(info.response_count))
+                  : t("proto.surveyNone")}
+              </span>
+            )}
+          </div>
+          <span className="block text-[11px] text-slate-400 mt-0.5 truncate font-mono" title={info.spec_path}>
+            {info.spec_path}
+          </span>
         </div>
-        <span className="block text-[11px] text-slate-400 mt-0.5 truncate">{info.spec_path}</span>
         {hostError && (
-          <p role="alert" className="text-xs text-rose-600 mt-1">{hostError}</p>
-        )}
-        {reconcileDue && (
-          <p className="text-xs text-amber-700 mt-1">
-            {t(info.spec_reconcile === "stale" ? "proto.reconcileStale" : "proto.reconcileMissing")}{" "}
-            <Link href={reconcileHref} className="underline font-medium hover:text-amber-800">
-              {t("proto.reconcile")}
-            </Link>
+          <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            {hostError}
           </p>
         )}
-      </div>
-      {/* flex-wrap: in `running` the buttons go up to eight: preview, link, stop, logs, download, modify, reset, survey.
-          Unless the shrink-0 buttons wrap, they overflow the card on narrow
-          screens. */}
-      <div className="flex flex-wrap justify-end items-center gap-2 shrink-0">
+        {/* The stretch where the running server is older than the source. Links sent to participants stay
+            alive, but what they show is the **previous version** — new code only takes effect after
+            hosting again.
+
+            **Judged by `preview_stale`, not `session_open`.** Keyed on the session, the warning would
+            vanish the moment the session closes, yet that is exactly when the user is most likely to
+            assume "it has been applied" (the server still serves the previous version).
+
+            It **states the cost of the fix too**: hosting again waits for all of npm install →
+            build → server start (observed up to 13 minutes), and participant links are closed
+            during that time. The "다시 호스팅" (host again) button sits inside this notice rather
+            than behind another confirmation dialog, so the cost is read right before pressing.
+            It is shown only when stale: always present, it would be a button whose effect is
+            unclear (when already current it only closes the preview for a few minutes). */}
+        {info.preview_stale && (
+          <Notice
+            title={t("proto.previewStale")}
+            detail={t("proto.rehostDowntime")}
+            action={info.state === "running" && !readOnly && (
+              <button type="button" className={NOTICE_ACTION} disabled={busy} onClick={onStartHost}>
+                {t("proto.rehost")}
+              </button>
+            )}
+          />
+        )}
+        {reconcileDue && (
+          <Notice
+            title={t(info.spec_reconcile === "stale" ? "proto.reconcileStale" : "proto.reconcileMissing")}
+            action={
+              <Link href={reconcileHref} className={NOTICE_ACTION}>
+                {t("proto.reconcile")}
+              </Link>
+            }
+          />
+        )}
+        {/* flex-wrap: in `running` the buttons go up to eight: preview, link, stop, logs, download, modify,
+            reset, survey. On their own row they wrap instead of squeezing the text above. */}
+        <div className="flex flex-wrap items-center gap-2">
         {info.state === "none" && !readOnly && (
           <button type="button" className={PRIMARY_BTN} disabled={busy} onClick={onBuild}>
             {t("proto.startBuild")}
@@ -246,15 +272,6 @@ export function PrototypeCard({
               </button>
             )}
             {shareUrl && <CopyLinkButton url={shareUrl} disabled={busy} />}
-            {/* Shown only when stale. Always present, "다시 호스팅" (host again) would be a button whose effect
-                is unclear (when already current it only closes the preview for a few minutes), while when stale
-                it is, conversely, the only action needed. The warning line above states its cost. */}
-            {info.preview_stale && !readOnly && (
-              <button type="button" className={SECONDARY_BTN} disabled={busy}
-                      onClick={onStartHost}>
-                {t("proto.rehost")}
-              </button>
-            )}
             {/* Modifying is possible even while running. **Why it must be here**: this is the moment
                 one wants to change something — right after seeing the preview. Previously
                 this state had no build-related buttons at all, so hosting had to be stopped first
@@ -314,7 +331,25 @@ export function PrototypeCard({
             {t("proto.survey")}
           </button>
         )}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** A warning that needs the user's attention, on its own full-width row: a short title, an
+ *  optional line on what fixing it costs, and the fixing action at the right. */
+function Notice({
+  title, detail, action,
+}: { title: string; detail?: string; action?: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span aria-hidden="true" className="text-amber-500 text-sm leading-none">⚠</span>
+      <div className="flex-1 min-w-[12rem] text-xs">
+        <p className="font-medium text-amber-800">{title}</p>
+        {detail && <p className="text-amber-700 mt-0.5">{detail}</p>}
+      </div>
+      {action}
     </div>
   );
 }
