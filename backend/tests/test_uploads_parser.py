@@ -332,6 +332,24 @@ def test_a_pdf_without_a_text_layer_is_stored_as_the_original_only():
     assert _KEY_RE.match(up.original_key).group(1) == "스캔.pdf"
 
 
+def test_html_keeps_its_text_and_its_original_side_by_side():
+    """Layout, styling, and inline SVG carry meaning the markdown drops — the original stays byte-for-byte."""
+    page = ('<html><head><style>.k{color:red}</style></head><body><h1>보고서</h1>'
+            '<svg><text>흐름도</text></svg></body></html>').encode("utf-8")
+    for name in ("보고서.html", "보고서.htm"):
+        up = prepare(name, page)
+        assert _KEY_RE.match(up.text_key).group(1) == f"{name}.md"
+        assert "보고서" in up.text and "흐름도" not in up.text
+        assert up.original_key == up.text_key[:-len(".md")]
+        assert up.original == page
+
+
+def test_html_with_no_text_is_stored_as_the_original_only():
+    up = prepare("diagram.html", b"<html><body><svg><rect/></svg></body></html>")
+    assert up.text_key is None and up.text is None
+    assert _KEY_RE.match(up.original_key).group(1) == "diagram.html"
+
+
 def test_images_are_stored_as_the_original():
     up = prepare("화면 캡처.png", _PNG)
     assert up.text_key is None
