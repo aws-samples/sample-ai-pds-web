@@ -138,7 +138,7 @@ receives each, and takes several files at once; a file that fails shows why, rig
 the types, drop files straight onto the conversation instead.
 
 - Documents, sheets and slides: \`.md\` · \`.txt\` · \`.csv\` · \`.xlsx\` · \`.docx\` · \`.pptx\` · \`.hwpx\` · \`.pdf\`
-- Web pages: \`.html\` · \`.htm\` (a page saved with the browser's "Save as")
+- Web pages and HTML documents: \`.html\` · \`.htm\` (a page saved with the browser's "Save as", or a report written as HTML)
 - Meeting transcripts: \`.vtt\` · \`.srt\` (captions downloaded from Teams, Zoom or Chime)
 - Images: \`.png\` · \`.jpg\` · \`.gif\` · \`.webp\` — screenshots, whiteboard photos, sketches
 - Size: up to 10MB per file
@@ -150,7 +150,8 @@ contact details, keep only the parts needed or mask them before attaching.
 Documents are **converted to text** before they reach the conversation. Formatting and
 pictures inside a document are dropped, and anything past 50,000 characters is cut — a notice
 above the input says so when that happens. Images reach the AI as pictures. A PDF is both — the
-AI reads the converted text, and looks at the original when it needs a chart or a scanned page.
+AI reads the converted text, and looks at the original when it needs a chart or a scanned page. HTML works
+the same way — the original keeps the layout, styling and diagrams the text leaves out.
 
 Data files (\`.xlsx\` · \`.csv\`) **keep every row**, however many there are. The AI first reads a
 **profile** — for each sheet, its size, each column's kind, blanks, range and most common values,

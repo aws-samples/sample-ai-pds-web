@@ -7,10 +7,13 @@ There are two branches.
   html, vtt/srt, pdf) are converted to markdown at upload time.
   The agent cannot open binary formats directly, and even if it could, there is no reason to re-parse
   them every turn. The conversion result is truncated at the same 50,000-character limit as the rules' URL mode (spec §6).
-- **Keep the original as is.** Images and PDFs. The agent's (Claude Code CLI) `Read` views both
-  directly — screen captures and whiteboard photos have nothing to convert to text, and PDF charts and
-  scanned pages are lost in text extraction. PDFs also keep a converted copy: text is enough for
-  most, and reading the original costs far more tokens per page.
+- **Keep the original as is.** Images, PDFs, and HTML. The agent's (Claude Code CLI) `Read` views
+  images and PDFs directly — screen captures and whiteboard photos have nothing to convert to text,
+  and PDF charts and scanned pages are lost in text extraction. HTML is now a common format for
+  documents written by and for AI, and much of its meaning sits in layout, styling, and inline SVG
+  diagrams — all dropped by the markdown conversion. PDFs and HTML also keep a converted copy: text
+  is enough for most, and the original costs far more tokens (an HTML original also still carries
+  the hidden text the conversion strips, so the agent is pointed at the converted copy first).
 - **Profile + data.** Data files (xlsx, csv) get a short profile the agent reads first and the
   full rows as UTF-8 CSV it queries with Bash (parsers/tables.py has the why).
 
@@ -45,6 +48,8 @@ _ZIP_EXTS = frozenset({".xlsx", ".docx", ".pptx", ".hwpx"})
 
 _TEXT_EXTS = frozenset({".md", ".txt"})
 DATA_EXTS = frozenset({".xlsx", ".csv"})
+#: Documents whose original is stored next to the converted copy (see the module docstring).
+_KEEP_ORIGINAL_EXTS = frozenset({".pdf", ".html", ".htm"})
 
 #: Extension → format determined by content. A JPEG saved as `.png` (common for images from the web)
 #: gets the original key's extension adjusted to match its content — if extension and content differ,
@@ -427,8 +432,9 @@ class PreparedUpload:
     """Files to place under `uploads/{uuid8}/`. At least one of the converted copy and the original is present.
 
     - Documents: converted copy only (`요구사항.docx.md`; a `.md` upload keeps its own name)
-    - PDF: converted copy and original (`요구사항.pdf.md`, `요구사항.pdf`). If the text layer is empty
-      (a scan), original only — pointing at an empty converted copy makes the agent read it as "no content".
+    - PDF, HTML: converted copy and original (`요구사항.pdf.md`, `요구사항.pdf`). If the converted copy
+      is empty (a scanned PDF, a page drawn entirely in SVG or canvas), original only — pointing at an
+      empty converted copy makes the agent read it as "no content".
     - Images: original only (`화면.png`)
     - Data files: profile, original, and the rows as CSV. xlsx: `매출.xlsx.md`, `매출.xlsx`, and one
       `매출.xlsx.<sheet>.csv` per sheet in `extras`. csv: `매출.csv.md` and `매출.csv` — the CSV
@@ -510,7 +516,7 @@ def prepare(filename: str, data: bytes) -> PreparedUpload:
     # `.md` again produced `의견.md.md`.
     text_key = (f"{folder}/{name}" if name.lower().endswith(".md")
                 else f"{folder}/{name}.md")
-    if ext != ".pdf":
+    if ext not in _KEEP_ORIGINAL_EXTS:
         return PreparedUpload(text_key, text, truncated, None, None)
     if not text.strip():
         return PreparedUpload(None, None, False, f"{folder}/{name}", data)

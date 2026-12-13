@@ -650,7 +650,7 @@ export const en: Record<keyof typeof ko, string> = {
   "upload.buildHowRead": "The builder can put images on the prototype's screens, and reads Markdown as reference.",
   "upload.buildLimit": "Up to {mb}MB per file. Images and Markdown only.",
   "upload.buildNotice": "Real business data (Excel, CSV and the like) is not accepted. Files in the prototype reach its source history, downloads, exports, and the preview shared with survey participants. If the prototype needs data, ask the builder to generate sample data.",
-  "upload.howRead": "Documents reach the AI as text (formatting and pictures inside them are dropped, and anything past 50,000 characters is cut). Images reach it as pictures, and a PDF as both its text and the original.",
+  "upload.howRead": "Documents reach the AI as text (formatting and pictures inside them are dropped, and anything past 50,000 characters is cut). Images reach it as pictures, and a PDF or HTML page as both its text and the original.",
   "upload.limit": "Up to {mb}MB per file. Save legacy formats (.doc, .ppt, .xls, .hwp) in the newer format first.",
   "upload.dataNotice": "The AI reads what you attach and may quote it in the Discovery documents, and it travels with the project export and the developer handoff package. For confidential originals or material with personal names or contact details, keep only the parts needed or mask them before attaching.",
   "upload.dropHere": "Drop files here, or",
