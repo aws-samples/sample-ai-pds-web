@@ -131,6 +131,23 @@ export interface OpenQuestion {
   options: OpenOption[];
 }
 
+/** The PM's call on handing off now. Server handoff/supplement.GateDecision: proceed (start development) · anyway (hand off
+ *  although validation did not pass — needs a reason) · hold (do not start yet; vision.md says AI-DLC is locked). */
+export type GateDecision = "proceed" | "anyway" | "hold";
+
+export interface Gate {
+  decision: GateDecision;
+  reason: string;
+  updated_at: string;
+}
+
+/** The PM's review of the increment plan the last package proposed (server handoff/supplement.Review). */
+export interface Review {
+  confirmed: boolean;
+  note: string;
+  updated_at: string;
+}
+
 export interface SupplementView {
   /** Whether there is a last package. If not, the open decisions cannot be read yet. */
   has_package: boolean;
@@ -145,17 +162,23 @@ export interface SupplementView {
   open_answered: OpenQuestion[];
   /** Every answered Discovery question — where the PM changes a decision. Not asked again. */
   decisions: Decision[];
+  /** Absent on older backends. */
+  gate?: Gate | null;
+  review?: Review | null;
 }
 
 export interface SupplementUpdate {
   answers: Partial<Record<SupplementQuestionId, { text: string; unknown: boolean }>>;
   open_answers: Record<string, { question: string; text: string; unknown: boolean; pending_with?: string }>;
+  /** Saving replaces the record, so a judgment left out is cleared. */
+  gate?: { decision: GateDecision; reason: string } | null;
+  review?: { confirmed: boolean; note: string } | null;
 }
 
 export type PackageStatus = "generating" | "ready" | "failed" | "interrupted";
 export type StepStatus = "pending" | "running" | "done" | "failed";
 /** Generation steps, in execution order. Same as the server's handoff/package.STEPS. */
-export type StepName = "vision" | "options";
+export type StepName = "vision" | "increments" | "options";
 
 export interface Step {
   name: StepName;

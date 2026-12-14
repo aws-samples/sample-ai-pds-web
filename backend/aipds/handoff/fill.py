@@ -1,4 +1,6 @@
-# backend/aipds/handoff/fill.py — the Discovery document's go-to-market targets vision.md left out go back in, checked by code.
+# backend/aipds/handoff/fill.py — the Discovery document's go-to-market targets the package left out go back in, checked by code.
+#
+# The release criteria live in increments.md (package.INCREMENTS); a target is missing when neither it nor vision.md carries it.
 #
 # **Why it exists.** With the whole Discovery document in its material, the model still chose what to carry, and chose
 # differently each time: observed (one project, two builds from the same originals), both builds left out the staged success
@@ -71,29 +73,29 @@ def missing(found: Sequence[Item], vision: str) -> list[Item]:
     return [i for i in found if not all(n in text for n in i.numbers)]
 
 
-def build_prompt(*, language: str, vision: str, todo: Sequence[Item]) -> str:
+def build_prompt(*, language: str, vision: str, todo: Sequence[Item], name: str = "vision.md") -> str:
     lang_name = "Korean" if language == "ko" else "English"
     numbered = "\n".join(f"{n:>4}  {line}" for n, line in enumerate(vision.splitlines(), 1))
     listed = "\n".join(f"G{k}. [{i.heading}] {i.line}" for k, i in enumerate(todo, 1))
-    return f"""vision.md below was written from a product's discovery material, and code then checked it
+    return f"""{name} below was written from a product's discovery material, and code then checked it
 against the Discovery document. The items after it are lines of the Discovery document's
 Go-to-Market part — launch plan, success criteria and monitoring, remediation triggers,
-go-to-market risks — whose numbers do not all appear in vision.md.
+go-to-market risks — whose numbers do not all appear in {name}.
 
 For each item decide one of two:
 - "add": it is a target, a success or remediation criterion, a threshold, a date or a scope
-  boundary that a development team building the product needs, and vision.md does not already
+  boundary that a development team building the product needs, and {name} does not already
   say it in other words. Give one new line and the existing line it goes after.
-- "skip": it is background, already said in vision.md in other words, or not for the team that
+- "skip": it is background, already said in {name} in other words, or not for the team that
   builds the product (how the analysis or the handoff package was put together). If a line of
-  vision.md already says the item and only some of its numbers are missing, skip it rather
+  {name} already says the item and only some of its numbers are missing, skip it rather
   than add a second line that says the same. Give the reason in a few words.
 
 A new line:
 1. Has the shape of the line it goes after: a list item after a list item with the same mark
    (and a checkbox if that line has one), a table row after a table row with the same number
    of cells.
-2. Goes into the section the item belongs to, never under "### Open Questions".
+2. Goes into the section the item belongs to, never in a question table.
 3. Keeps the item's numbers exactly. It is written in {lang_name} and says WHAT, never HOW: no
    technology, no identifiers internal to the source (H3, R4).
 4. Ends with its citation in square brackets — inside the last cell for a table row:
@@ -105,7 +107,7 @@ Output one JSON object and nothing else:
 {{"items": [{{"id": "G1", "action": "add", "after": 57, "text": "..."}},
             {{"id": "G2", "action": "skip", "reason": "..."}}]}}
 
-## vision.md (line numbers on the left are not part of the text)
+## {name} (line numbers on the left are not part of the text)
 
 {numbered}
 

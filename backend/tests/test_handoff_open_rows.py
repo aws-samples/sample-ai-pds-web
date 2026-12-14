@@ -63,7 +63,7 @@ def test_a_handoff_answer_merges_into_its_row_or_closes_it():
         supplement.open_key("링크 유효 기간은?"): supplement.OpenAnswer(question="링크 유효 기간은?", text="7일"),
         supplement.open_key("새 질문"): supplement.OpenAnswer(question="새 질문", unknown=True)})
     candidates, closed = _collect(record, material, open_rows.Record(rows=rows))
-    assert [(c.key, c.question, c.until) for c in candidates] == [
+    assert [(c.key, c.question, c.checking) for c in candidates] == [
         ("quote:a", "보존 기간은?", "확인 중: 법무팀"),
         ("handoff:" + supplement.open_key("새 질문"), "새 질문", "")]
     assert [(c.key, c.reason) for c in closed] == [("quote:b", "answered")]
@@ -97,7 +97,7 @@ def test_missing_topics_and_a_lagging_spec_are_candidates():
 def _candidates():
     spec, other = _collect()[0]
     declared = open_rows.Candidate(key="handoff:x", kind="handoff", text="새 질문", question="새 질문",
-                                   source=HANDOFF, until="")
+                                   source=HANDOFF, checking="")
     return [spec, other, declared]
 
 
@@ -106,21 +106,23 @@ MATERIAL = {D + "discovery-document.md": "출시 범위: 캡처·수동 입력. 
 
 
 def test_the_model_places_candidates_and_quoted_additions():
-    reply = {"questions": [
-        {"id": "O-01", "from": "C1", "question": "정확도는 어떻게 셉니까?", "who": "PM", "when": "**빌드 전**",
-         "until": "x", "source": "prototype/prototype-spec.md · 미해결 질문"},
-        {"id": "O-02", "question": "로그인 방식은?", "who": "PM", "when": "빌드 중", "until": "사내 계정으로 시작",
-         "source": "discovery-document.md · 시작하기",
+    reply = {"plan": [{"name": "로그인", "holds": "사내 계정 연동"}, {"name": "로그인", "holds": "중복"}],
+        "questions": [
+        {"id": "O-01", "from": "C1", "question": "정확도는 어떻게 셉니까?", "blocks": "**이번 빌드**", "how": "PM 결정",
+         "until": "없음", "impact": "재설계", "source": "prototype/prototype-spec.md · 미해결 질문"},
+        {"id": "O-02", "question": "로그인 방식은?", "blocks": "증분: 로그인", "how": "외부 확인",
+         "until": "사내 계정으로 시작", "impact": "기능 축소", "source": "discovery-document.md · 시작하기",
          "quote": {"file": "discovery-document.md", "text": "로그인 방식은 아직 정하지 않았다"}},
-        {"id": "O-03", "question": "지어낸 질문", "who": "PM", "when": "빌드 전",
+        {"id": "O-03", "question": "지어낸 질문", "blocks": "이번 빌드",
          "quote": {"file": "discovery-document.md", "text": "원본에 없는 문장을 인용한다"}}],
         "closed": [{"from": "C2", "reason": "not_product"}]}
     table = open_rows.resolve(reply, _candidates(), [], MATERIAL, LEDGER, LAB)
-    assert [(r.id, r.question, r.who, r.when, r.until) for r in table.rows] == [
-        ("O-01", "정확도는 어떻게 셉니까?", "PM", "빌드 전", "—"),
-        ("O-02", "로그인 방식은?", "PM", "빌드 중", "사내 계정으로 시작"),
-        # Not placed: a conservative row, in the PM's own words.
-        ("O-03", "새 질문", "PM", "빌드 전", "—")]
+    assert [i.name for i in table.plan] == ["로그인"]
+    assert [(r.id, r.question, r.blocks, r.how, r.who, r.when, r.until, r.impact) for r in table.rows] == [
+        ("O-01", "정확도는 어떻게 셉니까?", "이번 빌드", "PM 결정", "PM", "빌드 전", "—", "재설계"),
+        ("O-02", "로그인 방식은?", "증분: 로그인", "외부 확인", "PM(외부 확인)", "빌드 중", "사내 계정으로 시작", "기능 축소"),
+        # Not placed: a conservative row, in the PM's own words — it blocks this build, the PM decides.
+        ("O-03", "새 질문", "이번 빌드", "PM 결정", "PM", "빌드 전", "—", "해당 없음")]
     assert table.rows[1].quote == "로그인 방식은 아직 정하지 않았다" and table.rows[1].key.startswith("quote:")
     assert table.rejected == ["지어낸 질문"]
     assert [(c.reason, c.question) for c in table.closed] == [
@@ -150,13 +152,17 @@ def test_a_duplicate_closes_only_into_a_row_that_is_kept():
 
 def test_classification_falls_to_the_conservative_side():
     reply = {"questions": [
-        {"id": "O-01", "from": "C1", "question": "a", "who": "법무팀", "when": "나중에"},
-        {"id": "O-01", "from": "C2", "question": "b", "who": "개발팀", "when": "빌드 중", "until": ""}]}
-    rows = open_rows.resolve(reply, _candidates()[:2], [], MATERIAL, LEDGER, LAB).rows
-    # Unknown who → PM, unknown when → before build, during build with no way to build meanwhile → before build;
-    # a repeated ID is renumbered.
-    assert [(r.id, r.who, r.when, r.until) for r in rows] == [
-        ("O-02", "PM", "빌드 전", "—"), ("O-01", "개발팀", "빌드 전", "—")]
+        {"id": "O-01", "from": "C1", "question": "a", "blocks": "나중에", "how": "법무팀"},
+        {"id": "O-01", "from": "C2", "question": "b", "blocks": "증분: 계획에 없음", "how": "개발팀 판단", "until": ""},
+        {"id": "O-04", "from": "C3", "question": "c", "blocks": "다음 빌드 착수 판단", "how": "측정 → PM 결정",
+         "until": "—", "impact": "재설계"}]}
+    rows = open_rows.resolve(reply, _candidates(), [], MATERIAL, LEDGER, LAB).rows
+    # Unknown blocks, or an increment the plan does not name → this build; unknown how → a PM decision; no value
+    # meanwhile → before build; a repeated ID is renumbered. A measurement the PM then decides is the PM's.
+    assert [(r.id, r.blocks, r.how, r.who, r.when, r.until, r.impact) for r in rows] == [
+        ("O-02", "이번 빌드", "PM 결정", "PM", "빌드 전", "—", "해당 없음"),
+        ("O-01", "이번 빌드", "개발팀 판단", "개발팀", "빌드 전", "—", "해당 없음"),
+        ("O-04", "다음 빌드 착수 판단", "측정 → PM 결정", "PM", "빌드 중", "—", "재설계")]
 
 
 def test_a_reply_without_json_keeps_every_candidate():
@@ -174,12 +180,16 @@ def test_the_table_replaces_whatever_the_model_wrote_under_open_questions():
     doc = ("# P — Vision\n\n## Risks and Dependencies\n### Open Questions\n\n| 모델이 쓴 표 |\n|---|\n\n"
            "## Appendix\n본문\n")
     table = open_rows.render(open_rows.Record(rows=[open_rows.Row(
-        id="O-01", key="k", question="a|b", who="PM", when="빌드 전", until="—", source="x.md")]), LAB)
+        id="O-01", key="k", question="a|b", who="PM", when="빌드 전", until="—", source="x.md",
+        blocks="이번 빌드", how="외부 확인", impact="재설계", checking="확인 중: 법무팀")]), LAB)
     out = open_rows.insert(doc, table)
-    assert "모델이 쓴 표" not in out and "| O-01 | a\\|b | PM | 빌드 전 | — | x.md |" in out
+    assert "모델이 쓴 표" not in out
+    assert "| O-01 | a\\|b | 이번 빌드 | 외부 확인 (확인 중: 법무팀) | — | 재설계 | x.md |" in out
     assert out.index("| O-01") < out.index("## Appendix") and out.endswith("본문\n")
+    # This layout's heading is found the same way.
+    assert "모델이 쓴 표" not in open_rows.insert(doc.replace("### Open Questions", "## 질문"), table)
     # No section: the heading and table go at the end.
-    assert open_rows.insert("# P\n", table).endswith("### Open Questions\n\n" + table + "\n")
+    assert open_rows.insert("# P\n", table).endswith("## Questions\n\n" + table + "\n")
 
 
 def test_the_record_round_trips():

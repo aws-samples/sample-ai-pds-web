@@ -45,6 +45,7 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -98,10 +99,35 @@ class OpenAnswer(Answer):
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
 
 
+#: The PM's handoff judgment — the gate vision.md's Handoff Status states before anything else. Observed (twenty workshop
+#: exports): validation was missing, waiting for a second round or negative far more often than passed, and a package written
+#: as if development could start hid that. The model reads the material's build decision; this is the PM's call on handing
+#: off now. proceed: start (validation met its criteria, or the PM accepts its result) · anyway: hand off although
+#: validation did not pass — with a reason · hold: do not start yet (vision.md then says AI-DLC is locked).
+GateDecision = Literal["proceed", "anyway", "hold"]
+MAX_REASON_CHARS = 2000
+
+
+class Gate(BaseModel):
+    decision: GateDecision
+    reason: str = Field(default="", max_length=MAX_REASON_CHARS)
+    updated_at: str = ""
+
+
+class Review(BaseModel):
+    """The PM's review of the increment plan the last package proposed. The plan is the model's proposal until the PM
+    confirms it; a note asks for changes the next generation applies."""
+    confirmed: bool = False
+    note: str = Field(default="", max_length=MAX_ANSWER_CHARS)
+    updated_at: str = ""
+
+
 class Supplement(BaseModel):
     answers: dict[str, Answer] = {}
     #: Answers to the PM's share of open decisions. Keyed by `open_key(question)`.
     open_answers: dict[str, OpenAnswer] = {}
+    gate: Gate | None = None
+    review: Review | None = None
 
 
 class AnswerIn(BaseModel):
@@ -114,10 +140,22 @@ class OpenAnswerIn(AnswerIn):
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
 
 
+class GateIn(BaseModel):
+    decision: GateDecision
+    reason: str = Field(default="", max_length=MAX_REASON_CHARS)
+
+
+class ReviewIn(BaseModel):
+    confirmed: bool = False
+    note: str = Field(default="", max_length=MAX_ANSWER_CHARS)
+
+
 class SupplementUpdate(BaseModel):
     """The whole form. Saving replaces — the state the screen holds is the record."""
     answers: dict[str, AnswerIn] = {}
     open_answers: dict[str, OpenAnswerIn] = Field(default={}, max_length=_MAX_OPEN_ANSWERS)
+    gate: GateIn | None = None
+    review: ReviewIn | None = None
 
 
 class OpenQuestion(BaseModel):
@@ -193,6 +231,8 @@ class SupplementView(BaseModel):
     open_answered: list[OpenQuestionView] = []
     #: Every answered Discovery question — where the PM changes a decision. Not asked again, not counted as progress.
     decisions: list[Decision] = []
+    gate: Gate | None = None
+    review: Review | None = None
 
 
 class InvalidSupplement(ValueError):
@@ -241,7 +281,7 @@ def view(readiness: Readiness, record: Supplement,
     return SupplementView(has_package=has_package, questions=active, superseded=superseded,
                           open_questions=list(asked.values()),
                           open_deferred=list(deferred.values()), open_answered=answered,
-                          decisions=decisions or [])
+                          decisions=decisions or [], gate=record.gate, review=record.review)
 
 
 def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = None) -> Supplement:
@@ -255,6 +295,8 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
                       if not _OPEN_KEY.match(k) or open_key(a.question) != k)
     if bad_open:
         raise InvalidSupplement(f"malformed open-question keys: {bad_open}")
+    if update.gate is not None and update.gate.decision == "anyway" and not update.gate.reason.strip():
+        raise InvalidSupplement("handing off anyway needs a reason")
     stamp = now or _now()
     answers: dict[str, Answer] = {}
     for qid, given in update.answers.items():
@@ -265,7 +307,24 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
         pending = " ".join(given.pending_with.split())
         if (kept := _kept(previous.open_answers.get(key), given, stamp, pending)) is not None:
             open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), **kept)
-    return Supplement(answers=answers, open_answers=open_answers)
+    return Supplement(answers=answers, open_answers=open_answers,
+                      gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp))
+
+
+def _gate(old: Gate | None, given: GateIn | None, stamp: str) -> Gate | None:
+    if given is None:
+        return None
+    reason = given.reason.strip()
+    same = old is not None and old.decision == given.decision and old.reason == reason
+    return Gate(decision=given.decision, reason=reason, updated_at=old.updated_at if same and old else stamp)
+
+
+def _review(old: Review | None, given: ReviewIn | None, stamp: str) -> Review | None:
+    note = given.note.strip() if given else ""
+    if given is None or (not given.confirmed and not note):
+        return None
+    same = old is not None and old.confirmed == given.confirmed and old.note == note
+    return Review(confirmed=given.confirmed, note=note, updated_at=old.updated_at if same and old else stamp)
 
 
 def _kept(old: Answer | None, given: AnswerIn, stamp: str,

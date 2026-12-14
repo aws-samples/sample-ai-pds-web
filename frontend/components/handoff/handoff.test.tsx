@@ -183,7 +183,37 @@ describe("SupplementForm", () => {
         "goals.success": { text: "처리 시간 절반", unknown: false },
       },
       open_answers: {},
+      gate: null,
+      review: null,
     });
+  });
+
+  it("asks the handoff judgment with nothing preselected, and a reason to hand off anyway", async () => {
+    const onSave = vi.fn();
+    render(<SupplementForm view={VIEW} busy={false} message={null}
+                           onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
+    const gate = screen.getByRole("radiogroup", { name: "인계 판단" });
+    const choices = within(gate).getAllByRole("radio");
+    expect(choices).toHaveLength(3);
+    expect(choices.every((c) => !(c as HTMLInputElement).checked)).toBe(true);
+    // No package yet: there is no plan to review.
+    expect(screen.queryByText("증분 계획 확인")).not.toBeInTheDocument();
+    await userEvent.click(within(gate).getByRole("radio", { name: /^그래도 인계/ }));
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+    expect(screen.getByText("그래도 인계하려면 이유를 적어 주세요.")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "이유" }), "실데이터 엔진부터");
+    await userEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(onSave.mock.calls[0][0].gate).toEqual({ decision: "anyway", reason: "실데이터 엔진부터" });
+  });
+
+  it("reviews the increment plan once a package exists", async () => {
+    const onSave = vi.fn();
+    render(<SupplementForm view={{ ...VIEW, has_package: true, review: { confirmed: false, note: "", updated_at: "" } }}
+                           busy={false} message={null}
+                           onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
+    await userEvent.click(screen.getByRole("checkbox", { name: "이 순서와 경계로 확정합니다" }));
+    await userEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(onSave.mock.calls[0][0].review).toEqual({ confirmed: true, note: "" });
   });
 
   it("counts only the gap questions as progress, and asks nothing about Discovery answers", () => {
@@ -268,7 +298,7 @@ describe("SupplementForm — what the last open decisions left to the PM", () =>
   it("asks the open PM decisions with no prefilled answer and counts them as progress", () => {
     render(<SupplementForm view={OPEN} busy={false} message={null}
                            onSave={() => {}} onSaveAndGenerate={() => {}} onBack={() => {}} />);
-    expect(screen.getByText("빌드 전에 정할 PM 결정 2개")).toBeInTheDocument();
+    expect(screen.getByText("이번 빌드 전에 정할 PM 결정 2개")).toBeInTheDocument();
     expect(screen.getByLabelText(/법무 결론: 보존 기간/)).toHaveValue("");
     expect(screen.getByLabelText(/자동 재알림 규칙/)).toHaveValue("기한 2일 전 1회");
     expect(screen.getByText(/^1 \/ 2 답함/)).toBeInTheDocument();
@@ -358,7 +388,8 @@ describe("SupplementForm — what the last open decisions left to the PM", () =>
     render(<SupplementForm view={view} busy={false} message={null}
                            onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
     expect(screen.getByText("외부 확인")).toBeInTheDocument();
-    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    // Only the handoff judgment has choices; an external check has none.
+    expect(screen.getAllByRole("radio").every((r) => r.getAttribute("name") === "gate")).toBe(true);
     await userEvent.type(screen.getByRole("textbox", { name: /확인 중인 곳/ }), "법무팀");
     expect(screen.getByText(/^1 \/ 1 답함/)).toBeInTheDocument();   // filling in only "확인 중인 곳" (who is checking) still counts as answered
     await userEvent.click(screen.getByRole("button", { name: "저장" }));
@@ -383,7 +414,7 @@ describe("ReadinessPanel — open PM decisions", () => {
 
   it("has no open-decision row before a package exists", () => {
     readiness();
-    expect(screen.queryByText("빌드 전에 정할 PM 결정")).not.toBeInTheDocument();
+    expect(screen.queryByText("이번 빌드 전에 정할 PM 결정")).not.toBeInTheDocument();
   });
 });
 
@@ -487,7 +518,7 @@ describe("PackagePanel", () => {
   it("says how many before-build PM decisions go out open, and where AI-DLC asks them", async () => {
     const h = handlers();
     render(<PackagePanel pkg={READY} generating={false} {...h} openDecisions={9} />);
-    expect(screen.getByText("빌드 전에 정할 PM 결정 9개가 열린 채로 인계됩니다")).toBeInTheDocument();
+    expect(screen.getByText("이번 빌드 전에 정할 PM 결정 9개가 열린 채로 인계됩니다")).toBeInTheDocument();
     expect(screen.getByText(/요구사항 분석 단계에서/)).toBeInTheDocument();
     // The aside offers the same path, so the notice's button is the first of the two.
     await userEvent.click(screen.getAllByRole("button", { name: "보완 질문 답하기 →" })[0]);
@@ -625,7 +656,7 @@ describe("GenerationProgress", () => {
                      finished_at: "2026-10-09T14:19:00Z" }),
       step("options", { status: "running", started_at: new Date().toISOString() }),
     ] });
-    expect(screen.getByText("vision 문서 작성")).toBeInTheDocument();
+    expect(screen.getByText("이번 빌드 명세(vision.md) 작성")).toBeInTheDocument();
     expect(screen.getByText(/^완료 · 9,000자 · 2분 21초/)).toBeInTheDocument();
     expect(screen.getByText(/^첫 응답을 기다리는 중 ·/)).toBeInTheDocument();
     // There is no redo button while generating.

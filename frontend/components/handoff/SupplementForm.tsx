@@ -11,11 +11,16 @@
 // answer that matches the option the AI marked is a decision too, not something left to confirm (server handoff/ledger).
 // They are listed, folded by stage, only so the PM can change one: changing goes to where the decision lives — the question
 // file's `[Answer]:` tag, which the web writes — and the agent then carries it through the documents (routes/handoff.revise_answer).
+//
+// Two calls are the PM's at handoff, whatever the material holds: whether to hand off now (the gate vision.md's Handoff Status
+// states — validation is often missing, waiting or negative), and, once a package exists, whether the increment plan it proposed
+// stands. Neither has a preselected choice.
 "use client";
 import { useMemo, useState, type ReactNode } from "react";
 import { STAGE_ORDER } from "@/lib/api/handoff";
 import type {
-  Decision, OpenOption, OpenQuestion, SupplementQuestion, SupplementQuestionId, SupplementUpdate, SupplementView,
+  Decision, GateDecision, OpenOption, OpenQuestion, SupplementQuestion, SupplementQuestionId, SupplementUpdate,
+  SupplementView,
 } from "@/lib/api/handoff";
 import type { Dict } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/provider";
@@ -46,7 +51,16 @@ const openAll = (view: SupplementView) =>
 const filled = (d: Draft[string] | undefined) =>
   !!d && (d.unknown || !!d.text.trim() || !!d.pending_with?.trim());
 
-export function toUpdate(view: SupplementView, draft: Draft): SupplementUpdate {
+/** The handoff judgment and the plan review as the form holds them. An empty decision is no judgment. */
+export type GateDraft = { decision: GateDecision | ""; reason: string };
+export type ReviewDraft = { confirmed: boolean; note: string };
+
+const GATE_DECISIONS: GateDecision[] = ["proceed", "anyway", "hold"];
+
+export function toUpdate(view: SupplementView, draft: Draft,
+                         gate: GateDraft = { decision: view.gate?.decision ?? "", reason: view.gate?.reason ?? "" },
+                         review: ReviewDraft = { confirmed: view.review?.confirmed ?? false,
+                                                 note: view.review?.note ?? "" }): SupplementUpdate {
   const answers: SupplementUpdate["answers"] = {};
   for (const q of view.questions) {
     const d = draft[q.id];
@@ -65,7 +79,11 @@ export function toUpdate(view: SupplementView, draft: Draft): SupplementUpdate {
                               pending_with: d.pending_with ?? "" };
     }
   }
-  return { answers, open_answers };
+  return {
+    answers, open_answers,
+    gate: gate.decision ? { decision: gate.decision, reason: gate.reason.trim() } : null,
+    review: review.confirmed || review.note.trim() ? { confirmed: review.confirmed, note: review.note.trim() } : null,
+  };
 }
 
 export function SupplementForm({
@@ -86,6 +104,11 @@ export function SupplementForm({
 }) {
   const t = useT();
   const [draft, setDraft] = useState<Draft>(() => initialDraft(view));
+  const [gate, setGate] = useState<GateDraft>(() => ({ decision: view.gate?.decision ?? "", reason: view.gate?.reason ?? "" }));
+  const [review, setReview] = useState<ReviewDraft>(() => ({ confirmed: view.review?.confirmed ?? false,
+                                                             note: view.review?.note ?? "" }));
+  // Handing off anyway needs its reason — the server refuses it without one.
+  const gateIncomplete = gate.decision === "anyway" && !gate.reason.trim();
   // The decision whose answer is being changed (`file#number`), and the answer picked so far.
   const [revising, setRevising] = useState<string | null>(null);
   const [next, setNext] = useState("");
@@ -252,6 +275,52 @@ export function SupplementForm({
         </ul>
       </div>
 
+      <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5 mb-4">
+        <p id="gate-title" className="text-sm font-semibold text-slate-900">{t("handoff.supp.gate.title")}</p>
+        <p className="mb-2 text-xs text-slate-500">{t("handoff.supp.gate.hint")}</p>
+        <div role="radiogroup" aria-labelledby="gate-title" className="space-y-1">
+          {GATE_DECISIONS.map((g) => (
+            <label key={g} className="flex items-start gap-2 text-[13px] text-slate-800 cursor-pointer">
+              <input type="radio" name="gate" className="mt-0.5" checked={gate.decision === g}
+                     onChange={() => setGate((x) => ({ ...x, decision: g }))} />
+              {t(`handoff.supp.gate.${g}` as keyof Dict)}
+            </label>
+          ))}
+        </div>
+        {gate.decision && (
+          <label className="block mt-2 text-xs text-slate-600">
+            {t(gate.decision === "anyway" ? "handoff.supp.gate.reasonRequired" : "handoff.supp.gate.reason")}
+            <textarea value={gate.reason} maxLength={2000} rows={2}
+                      onChange={(e) => setGate((x) => ({ ...x, reason: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px]" />
+          </label>
+        )}
+        {gate.decision && (
+          <button type="button" onClick={() => setGate({ decision: "", reason: "" })}
+                  className="mt-1.5 text-xs text-slate-500 hover:underline">
+            {t("handoff.supp.gate.clear")}
+          </button>
+        )}
+      </div>
+
+      {view.has_package && (
+        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5 mb-4">
+          <p className="text-sm font-semibold text-slate-900">{t("handoff.supp.review.title")}</p>
+          <p className="mb-2 text-xs text-slate-500">{t("handoff.supp.review.hint")}</p>
+          <label className="inline-flex items-center gap-1.5 text-[13px] text-slate-800 cursor-pointer">
+            <input type="checkbox" checked={review.confirmed}
+                   onChange={(e) => setReview((x) => ({ ...x, confirmed: e.target.checked }))} />
+            {t("handoff.supp.review.confirm")}
+          </label>
+          <label className="block mt-2 text-xs text-slate-600">
+            {t("handoff.supp.review.note")}
+            <textarea value={review.note} maxLength={4000} rows={2}
+                      onChange={(e) => setReview((x) => ({ ...x, note: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px]" />
+          </label>
+        </div>
+      )}
+
       {total === 0 ? (
         <p className="mb-4 text-sm text-slate-500">
           {t("handoff.supp.none")}
@@ -343,12 +412,14 @@ export function SupplementForm({
         </button>
         <span className="flex-1" />
         {message && <span className="text-xs text-slate-500">{message}</span>}
+        {!readOnly && gateIncomplete && <span className="text-xs text-amber-700">{t("handoff.supp.gate.reasonMissing")}</span>}
         {!readOnly && (<>
-        <button type="button" disabled={busy} onClick={() => onSave(toUpdate(view, draft))}
+        <button type="button" disabled={busy || gateIncomplete} onClick={() => onSave(toUpdate(view, draft, gate, review))}
                 className="px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-600 disabled:opacity-45">
           {t("handoff.supp.save")}
         </button>
-        <button type="button" disabled={busy} onClick={() => onSaveAndGenerate(toUpdate(view, draft))}
+        <button type="button" disabled={busy || gateIncomplete}
+                onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review))}
                 className="px-4 py-2 rounded-lg bg-violet-600 text-white text-[13px] font-bold hover:bg-violet-700 disabled:opacity-45">
           {t("handoff.supp.saveAndGenerate")}
         </button>

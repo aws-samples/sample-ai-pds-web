@@ -12,7 +12,7 @@ import { useT } from "@/lib/i18n/provider";
 
 /** Order of the file list. Same as the reading order (see README). `rollout.md` stands in for the AI-DLC files when every
  *  prototype is a skill with no tool connection (server package.track). */
-const ORDER = ["README.md", "rollout.md", "start-prompt.md", "project-rules.md", "vision.md", "decisions.md"];
+const ORDER = ["README.md", "rollout.md", "start-prompt.md", "project-rules.md", "vision.md", "increments.md", "decisions.md"];
 
 /** A skill-form prototype's bundle documents (server handoff/skill_bundle.py), at the root or under `<prototype>/`. */
 const BUNDLE = /^(.*?)(mcp-spec\.md|record-rules\.md|fidelity\.md|skill\/.+)$/;

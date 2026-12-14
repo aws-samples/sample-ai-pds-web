@@ -106,12 +106,12 @@ def _diff(name: str, before: str, now: str) -> str:
 
 
 def _without_code_parts(vision: str) -> str:
-    """The last version as the model edits it: without the Open Questions table (code renders it from its record every time)
+    """The last version as the model edits it: without the question table (code renders it from its record every time)
     and without the marks of the earlier layout."""
     out: list[str] = []
     skipping = False
     for line in vision.splitlines():
-        if re.match(r"^#{2,4}\s+Open Questions\b", line, re.IGNORECASE):
+        if open_rows.OPEN_HEADING.match(line):
             out.append(line)
             skipping = True
             continue
