@@ -1902,3 +1902,16 @@ def test_a_last_version_in_the_earlier_layout_is_written_anew():
     calls: list = []
     done = _run(_generate(s3, files, _writer(calls)))
     assert done.edited is False and "## The previous version" not in dict(calls)["vision"]
+
+
+def test_a_citation_of_a_document_the_package_writes_is_not_outside_it():
+    """Observed (a workshop run): increments.md cited vision.md on 54 lines and every one was flagged as outside the package."""
+    sources = [D + "discovery-document.md", package.LEDGER, D + "validation-plan.md", D + "use-case-intake/use-cases.md"]
+    doc = _INC.replace("## 출시 준비\n", "## 출시 준비\n- 잠금이 풀린 뒤 시작한다. [vision.md · 인계 상태]\n")
+    assert _kinds(package.lint_increments(doc, vision=_OPEN, sources=sources), "citation") == []
+    cites = _OPEN.replace("## 진행 조건\n", "## 진행 조건\n- 증분은 순서대로 더한다. [increments.md · 순서]\n")
+    assert _kinds(package.lint(cites, sources=sources), "citation") == []
+    # A file neither loaded nor written is still flagged.
+    stray = _INC.replace("## 출시 준비\n", "## 출시 준비\n- 검토. [legal/memo.md · 결론]\n")
+    assert [t for _, t in _kinds(package.lint_increments(stray, vision=_OPEN, sources=sources), "citation")] == [
+        "legal/memo.md"]

@@ -1337,6 +1337,14 @@ def _lint_structure(doc: str, language: str = "ko") -> list[Finding]:
     return findings
 
 
+def _known(sources: Sequence[str]) -> set[str]:
+    """What a citation may name: the originals loaded this time, and — once there are any — the documents the package writes
+    itself. Observed (a workshop run): increments.md cited vision.md on 54 lines, as its rules ask, and every one was flagged
+    as outside the package. Without a loaded set there is nothing to check against."""
+    known = {_cite(p) for p in sources}
+    return known | {VISION, INCREMENTS} if known else known
+
+
 def _increment_headings(doc: str, lab: dict) -> list[str]:
     """The increments increments.md has a section for (`## 증분: <name>`)."""
     return [name for m in re.finditer(r"^##\s+(.+?)\s*$", doc, re.MULTILINE)
@@ -1349,7 +1357,7 @@ def lint_increments(doc: str, *, vision: str, language: str = "ko", sources: Seq
     names, and the same word and citation checks as vision.md."""
     lab = _labels(language)
     inc = lab["inc"]
-    known = {_cite(p) for p in sources}
+    known = _known(sources)
     titles = _titles(doc)
     findings = [Finding(file=INCREMENTS, line=0, term=title, kind="structure")
                 for title in (inc["approach"], inc["criteria"], inc["order"], inc["readiness"], inc["beyond"])
@@ -1373,7 +1381,7 @@ def lint(doc: str, *, language: str = "ko", sources: Sequence[str] = (),
     """Checks for vision.md. `sources`: originals loaded this time (what the source cells are matched against). `carried`: the previous version's
     open decisions owned by the PM. `answered`: keys of open decisions answered on the handoff tab. `plan`: the increment names."""
     lab = _labels(language)
-    known = {_cite(p) for p in sources}
+    known = _known(sources)
     findings: list[Finding] = _lint_structure(doc, language)
     for number, line in enumerate(doc.splitlines(), start=1):
         if line.startswith("#"):
