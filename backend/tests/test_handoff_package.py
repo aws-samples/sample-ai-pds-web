@@ -360,7 +360,7 @@ def test_steps_write_the_open_decisions_then_the_ledger_and_readme():
     assert set(done.sources) == set(package.select_sources(B))
     assert s3.blobs[package.PACKAGE_PREFIX + "vision.md"].startswith("# 샘플몰 안전ON — Vision")
     prompt = s3.blobs[package.PACKAGE_PREFIX + "start-prompt.md"]
-    assert f"/aidlc {package.AIDLC_PLAN} ./project-handoff/vision.md에 정리된 제품을 만들어 주세요." in prompt and "$aidlc" in prompt
+    assert f"/aidlc {package.AIDLC_PLAN} \"./project-handoff/vision.md를 기준으로 제품을 구현한다." in prompt and "$aidlc" in prompt
     assert "./project-handoff/discovery/에 있으니 discovery-document.md부터" in prompt
     assert s3.blobs[package.PACKAGE_PREFIX + "decisions.md"].startswith("# 결정 장부")
     readme = s3.blobs[package.PACKAGE_PREFIX + "README.md"]
@@ -829,7 +829,7 @@ def test_route_generates_views_and_downloads(env):
     # paths are right, and extracting into the project root does not let the package README overwrite the project's README.
     assert {n.split("/", 1)[0] for n in zf.namelist()} == {"pkg-b-handoff"}
     prompt = zf.read("pkg-b-handoff/start-prompt.md").decode()
-    assert f"/aidlc {package.AIDLC_PLAN} ./pkg-b-handoff/vision.md에 정리된 제품을 만들어 주세요." in prompt
+    assert f"/aidlc {package.AIDLC_PLAN} \"./pkg-b-handoff/vision.md를 기준으로 제품을 구현한다." in prompt
     assert "./pkg-b-handoff/decisions.md" in prompt
     # The start prompt shown on screen points to the same folder.
     assert "./pkg-b-handoff/vision.md" in body["files"]["start-prompt.md"]
@@ -1209,22 +1209,22 @@ def test_the_start_prompt_and_readme_ask_for_who_confirmed_an_external_fact_and_
     assert "who confirmed it and when" in package._README["en"]
 
 
-def test_both_requests_skip_the_stages_the_package_already_answers():
-    """Observed (one project): on the stock plan, Intent Capture asked the PM to confirm, one by one, what vision.md
-    already states. Each request carries the plan right after `/aidlc` — the engine reads its flags from there — the
-    note says how to bring a stage back, and the before-build questions are asked where the run now starts."""
-    for language, starts_at in (("ko", "요구사항 분석 단계에서"), ("en", "in Requirements Analysis")):
+def test_both_requests_run_the_composer_at_minimal_depth_on_the_document():
+    """Observed (a workshop run): `/aidlc compose --depth minimal --test-strategy minimal "build it from <document>;
+    follow its parts as written"` dropped the stages the document answered and asked a handful of questions, where the
+    stock plans asked the PM to confirm what the document already states. Each request carries the flags right after
+    `/aidlc` — the engine reads them from there — and quotes the rest; the request names the document's parts to
+    follow, and the before-build questions are asked where the run starts."""
+    for language, starts_at, parts in (("ko", "요구사항 분석 단계에서", "그대로 따른다"),
+                                       ("en", "in Requirements Analysis", "as written")):
         v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
         requests = re.findall(r"```text\n(.+?)\n```", v2, re.DOTALL)
         assert len(requests) == 2
-        assert all(r.startswith(f"/aidlc {package.AIDLC_PLAN} ") and "./x-handoff/vision.md" in r for r in requests)
-        assert all(starts_at in r for r in requests)
-        assert v2.count(package.AIDLC_PLAN) == 3 and "/aidlc --add" in v2
-    # classic has no Ideation stages, and the engine refuses a skip of a stage the scope already skips: only Refined
-    # Mockups, which is on classic's grid, is skipped.
-    assert package.AIDLC_PLAN.startswith("--scope classic ")
-    skipped = package.AIDLC_PLAN.split("--skip ")[1].split(",")
-    assert skipped == ["refined-mockups"]
+        assert all(r.startswith(f'/aidlc {package.AIDLC_PLAN} "') and "./x-handoff/vision.md" in r for r in requests)
+        assert all(r.endswith('"') and r.count('"') == 2 for r in requests)
+        assert all(starts_at in r and parts in r and "Definition of Done" in r for r in requests)
+        assert v2.count(package.AIDLC_PLAN) == 3
+    assert package.AIDLC_PLAN == "compose --depth minimal --test-strategy minimal"
 
 
 def test_v1_requests_start_with_its_phrase_and_carry_no_v2_plan():
@@ -1696,7 +1696,7 @@ def test_the_track_follows_the_forms_of_every_prototype():
 
 
 def test_on_the_ai_tool_track_every_request_says_to_build_the_connections_not_an_app():
-    for language, word in (("ko", "새 화면이나 앱은 만들지 마세요"), ("en", "do not build new screens or an app")):
+    for language, word in (("ko", "새 화면이나 앱은 만들지 않는다"), ("en", "do not build new screens or an app")):
         requests = re.findall(r"```text\n(.+?)\n```",
                               package.start_prompt(language, "x-handoff", [""], "ai-tool"), re.DOTALL)
         assert len(requests) == 4 and all(word in r and "./x-handoff/mcp-spec.md" in r for r in requests)

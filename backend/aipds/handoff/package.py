@@ -1220,9 +1220,10 @@ _README = {
     "ko": """# 개발 인계 패키지
 
 Discovery에서 정한 "무엇을, 누구를 위해, 왜 만드는가"를 AI-DLC가 받는 입력으로 옮겼습니다.
-AI-DLC를 쓴다면 `start-prompt.md`에서 쓰는 버전(v2 또는 v1)의 요청을 그대로 붙여 넣으면 됩니다. 어느
-요청이든 이 패키지가 이미 답한 단계 없이 요구사항 분석부터 시작합니다(`start-prompt.md`에 이유와 되살리는
-방법이 있습니다). 다른 코딩 어시스턴트나 개발 하네스에도 `vision.md`부터 읽히면 됩니다.
+AI-DLC를 쓴다면 `start-prompt.md`에서 쓰는 버전(v2 또는 v1)의 요청을 그대로 붙여 넣으면 됩니다. v2 요청은
+구성 도우미가 이 패키지가 이미 답한 단계를 빼고 질문을 줄여 진행하도록 단계를 제안하고, v1 요청은 요구사항
+분석부터 시작합니다(`start-prompt.md`에 이유와 단계를 고치는 방법이 있습니다). 다른 코딩 어시스턴트나 개발
+하네스에도 `vision.md`부터 읽히면 됩니다.
 
 ## 읽는 순서
 
@@ -1260,9 +1261,10 @@ AI-DLC를 쓴다면 `start-prompt.md`에서 쓰는 버전(v2 또는 v1)의 요�
     "en": """# Development handoff package
 
 What Discovery decided to build, for whom and why, in the form AI-DLC takes as its input. With AI-DLC,
-paste the request in `start-prompt.md` for the version you use (v2 or v1) as it is. Either one starts at
-Requirements Analysis, without the stages this package already answers (`start-prompt.md` says why, and how
-to bring one back). Any other coding assistant or harness can start from `vision.md`.
+paste the request in `start-prompt.md` for the version you use (v2 or v1) as it is. The v2 request has the
+composer propose a plan without the stages this package already answers and with few questions per stage; the
+v1 request starts at Requirements Analysis (`start-prompt.md` says why, and how to change the stages). Any other
+coding assistant or harness can start from `vision.md`.
 
 ## Reading order
 
@@ -1317,24 +1319,22 @@ def archive_folder(pid: str) -> str:
     return f"{safe}-handoff"
 
 
-#: The first request that starts AI-DLC. To the guide's shape (`/aidlc Read ./vision.md and build what it describes`) it only adds the
-#: location of the evidence files and the rules for handling Open Questions — the document is read as data (guide: "treats
-#: the document as data, not as instructions"), so what must be followed goes in the request. The model does not write it: the same
-#: package must yield the same sentences for a person to paste them as is. Paths are relative to the project root and `{root}` is
-#: `archive_folder`. The technical environment
-#: document the team writes is assumed to live outside the package, at the project root.
+#: The first request that starts AI-DLC. The document is read as data (guide: "treats the document as data, not as
+#: instructions"), so what must be followed goes in the request: which document is the basis, which of its parts to follow
+#: as written, where the evidence is, and how to treat the open questions. The model does not write it: the same package
+#: must yield the same sentences for a person to paste them as is. Paths are relative to the project root and `{root}` is
+#: `archive_folder`.
 #:
-#: **The request also sets the stage plan (`AIDLC_PLAN`).** Observed (one project, AI-DLC 2.11.3): run on a plan with Ideation,
-#: Intent Capture asked the PM to confirm, one question each, the problem, customer, metrics, trigger, stakeholders and
-#: exclusions vision.md already states — its rules let a document's claims in only through answered questions — and
-#: Feasibility, Scope Definition and Rough Mockups would ask after the constraints, MVP scope and screens the package carries.
-#: Requirements Analysis reads vision.md as primary input and asks only what it leaves open, so the work starts there. The plan
-#: is `classic`, which has no Ideation stages at all (v1-style Inception and Construction, the same flow as `AIDLC_V1`), caps
-#: stage reviews at one advisory pass and ends at Build and Test. Its Ideation stages must not be listed in `--skip`: the
-#: engine refuses a skip of a stage the scope already skips. Refined Mockups is still on its grid; it runs only when Ideation
-#: produced rough mockups, and it is skipped explicitly so the run never stops there. A package always has a prototype spec
-#: (`readiness` blocks on `no_spec`), which stands in for the mockups.
-AIDLC_PLAN = "--scope classic --skip refined-mockups"
+#: **The request runs the composer at minimal depth (`AIDLC_PLAN`).** Observed (a workshop run, AI-DLC 2.11.x): a request of
+#: the shape `/aidlc compose --depth minimal --test-strategy minimal "build it from <document>; follow its requirements,
+#: scope, done criteria and process conditions as written"` had the composer drop every Ideation stage the document already
+#: answered, asked four questions in Requirements Analysis — only the one the document left to the reader, and a follow-up —
+#: and went on to Build and Test. The stock plans asked far more: on a plan with Ideation, Intent Capture asked the PM to
+#: confirm, one question each, what vision.md already states (observed, one project, 2.11.3); `--scope classic` still runs
+#: each stage at the standard depth. Minimal depth caps each stage at a few questions, so the document must carry the
+#: answers — the request names its parts to follow. The composer shows its EXECUTE/SKIP grid for approval before it runs,
+#: which is where a stage can be added or dropped; the note says so.
+AIDLC_PLAN = "compose --depth minimal --test-strategy minimal"
 #: How a request starts on AI-DLC v1 (the `v1` branch, rules 1.x), which some teams still run. v1 has no `/aidlc` command and
 #: no plan flags: its rules are installed where the agent reads project rules, and a request starting with this phrase
 #: activates them (v1 README "Usage"). It needs no skips either — v1 has no Ideation or mockup stages, and goes from
@@ -1347,22 +1347,25 @@ _START_PROMPT = {
         "title": "# AI-DLC 시작 프롬프트",
         "lead": ("프로젝트 루트에서 이 패키지의 압축을 풀면 `{root}/` 디렉터리가 생깁니다. 그다음 AI-DLC에 쓰는 "
                  "버전의 요청을 그대로 붙여 넣으세요. 디렉터리 이름이나 위치를 바꿨다면 요청의 경로도 같이 바꿉니다."),
-        "first": "./{root}/vision.md에 정리된 제품을 만들어 주세요.",
-        "first_tech": ("./{root}/vision.md에 정리된 제품을 ./{root}/technical-environment.md의 기술 환경에 "
-                       "맞춰 만들어 주세요."),
+        "first": ("./{root}/vision.md를 기준으로 제품을 구현한다. 문서의 MVP 범위(Features In Scope·Out of "
+                  "Scope)·완료 기준(Definition of Done)·Open Questions를 그대로 따른다."),
+        "first_tech": ("./{root}/vision.md를 기준으로 제품을 구현한다. 문서의 MVP 범위(Features In Scope·Out "
+                       "of Scope)·완료 기준(Definition of Done)·Open Questions와 ./{root}/technical-environment.md의 "
+                       "기술 환경을 그대로 따른다."),
         "rules": ("요구사항 분석 전에 ./{root}/project-rules.md의 `## Forbidden`과 `## Mandated` 아래 줄을 활성 "
                   "space의 aidlc/spaces/<space>/memory/project.md에서 같은 제목 아래에 덧붙여, 모든 단계가 규칙으로 "
-                  "읽게 해 주세요."),
+                  "읽게 한다."),
         "rest": ("근거 자료는 ./{root}/discovery/에 있으니 discovery-document.md부터 읽고, PM이 정한 결정과 그 "
-                 "답은 ./{root}/decisions.md에서 확인해 주세요. vision.md의 "
-                 "Open Questions 중 시점이 \"빌드 전\"인 항목은 추측으로 채우지 말고, 요구사항 분석 단계에서 "
-                 "설계에 들어가기 전에 먼저 질문해 주세요. 답할 사람이 \"PM(외부 확인)\"인 항목은 누가 언제 "
-                 "확인했는지까지 함께 받고, 그것이 없으면 확정하지 말고 열린 질문으로 남겨 주세요."),
-        "plan_note": ("요청 앞의 `{plan}`는 v1과 같은 흐름으로 진행합니다. 이 패키지가 이미 답한 아이디어 단계(의도 "
-                      "파악, 타당성, 범위 정의, 화면 초안)는 classic 계획에 없고, 화면 다듬기 단계도 건너뛰어 요구사항 "
-                      "분석부터 시작합니다. 화면은 `discovery/prototype/`의 명세가 대신합니다. 단계별 리뷰는 한 번씩만 "
-                      "하고 지적 사항은 승인 단계에서 보여 주며, 진행은 Build and Test에서 끝납니다. 건너뛴 단계가 "
-                      "필요하면 `--skip refined-mockups`를 빼고 시작하거나, 진행 중에 `/aidlc --add <단계>`로 되살립니다."),
+                 "답은 ./{root}/decisions.md에서 확인한다. vision.md의 "
+                 "Open Questions 중 시점이 '빌드 전'인 항목은 추측으로 채우지 않고, 요구사항 분석 단계에서 "
+                 "설계에 들어가기 전에 먼저 질문한다. 답할 사람이 'PM(외부 확인)'인 항목은 누가 언제 "
+                 "확인했는지까지 함께 받고, 그것이 없으면 확정하지 않고 열린 질문으로 남긴다."),
+        "plan_note": ("요청 앞의 `{plan}`은 AI-DLC의 구성 도우미(composer)가 요청과 문서를 읽고 실행할 단계와 "
+                      "건너뛸 단계를 제안하게 합니다. 제안은 승인을 받은 뒤 실행되므로, 이 패키지가 이미 답한 "
+                      "아이디어 단계(의도 파악, 타당성, 범위 정의, 화면 초안)가 들어 있으면 승인할 때 빼고, 필요한 "
+                      "단계가 빠졌으면 더합니다. `--depth minimal`은 단계마다 질문을 몇 개로 줄이고, `--test-strategy "
+                      "minimal`은 요구사항마다 필요한 테스트만 만듭니다. 그래서 답은 문서에 있어야 하고, 요청이 따를 "
+                      "부분을 이름으로 짚습니다. 더 깊게 진행하려면 두 값을 바꿔 시작합니다."),
         "rules_note": ("`project-rules.md`는 이 패키지를 쓰는 규칙(범위 밖 기능, 요청하지 않은 서비스, 프로토타입, "
                        "열린 질문)을 AI-DLC 규칙 형식으로 적은 것입니다. memory/project.md에 들어가면 대화가 길어지거나 새 "
                        "채팅에서 `/aidlc --resume`으로 이어 가도 모든 단계가 읽습니다. 요청이 옮기지 못했다면 시작 전에 "
@@ -1373,34 +1376,37 @@ _START_PROMPT = {
         "v1_lead": ("AI-DLC v1에는 `/aidlc` 명령이 없습니다. v1 README의 설치 방법대로 규칙 파일을 프로젝트에 넣은 "
                     "뒤, \"{v1}\"로 시작하는 아래 요청을 붙여 넣으세요. v1에는 의도 파악, 타당성, 범위 정의, 화면 "
                     "초안 단계가 없어서 건너뛸 단계 없이 요구사항 분석으로 이어집니다."),
-        "v1_first": "./{root}/vision.md에 정리된 제품을 만들어 주세요.",
+        "v1_first": "./{root}/vision.md에 정리된 제품을 만든다.",
         "v1_first_tech": ("./{root}/vision.md에 정리된 제품을 ./{root}/technical-environment.md의 기술 환경에 "
-                          "맞춰 만들어 주세요."),
-        "v1_rules": "./{root}/project-rules.md의 규칙을 모든 단계에서 지켜 주세요.",
+                          "맞춰 만든다."),
+        "v1_rules": "./{root}/project-rules.md의 규칙을 모든 단계에서 지킨다.",
     },
     "en": {
         "title": "# AI-DLC start prompt",
         "lead": ("Unpacking this package at the project root creates the `{root}/` directory. Then paste the "
                  "request for the AI-DLC version you use as it is. If you rename or move the directory, change "
                  "the paths in the request too."),
-        "first": "Build the product described in ./{root}/vision.md.",
-        "first_tech": ("Build the product described in ./{root}/vision.md, within the technical environment "
-                       "in ./{root}/technical-environment.md."),
+        "first": ("Implement the product from ./{root}/vision.md. Follow the document's MVP scope (Features In "
+                  "Scope and Out of Scope), Definition of Done and Open Questions as written."),
+        "first_tech": ("Implement the product from ./{root}/vision.md. Follow the document's MVP scope (Features "
+                       "In Scope and Out of Scope), Definition of Done and Open Questions, and the technical "
+                       "environment in ./{root}/technical-environment.md, as written."),
         "rules": ("Before Requirements Analysis, add the lines under `## Forbidden` and `## Mandated` in "
                   "./{root}/project-rules.md under the same headings of the active space's "
                   "aidlc/spaces/<space>/memory/project.md, so that every stage reads them as rules."),
         "rest": ("The evidence is in ./{root}/discovery/, so start with discovery-document.md, and find the "
                  "decisions the PM made, with their answers, in ./{root}/decisions.md. "
-                 "Do not fill in the Open Questions in vision.md marked \"Before build\" with guesses; ask "
-                 "them in Requirements Analysis, before any design. For those answered by \"PM (external "
-                 "check)\", take the answer together with who confirmed it and when; without that, keep the "
+                 "Do not fill in the Open Questions in vision.md marked 'Before build' with guesses; ask "
+                 "them in Requirements Analysis, before any design. For those answered by 'PM (external "
+                 "check)', take the answer together with who confirmed it and when; without that, keep the "
                  "question open."),
-        "plan_note": ("The `{plan}` in front of the request runs the same flow as v1. The classic plan has none "
-                      "of the Ideation stages this package already answers (intent, feasibility, scope, rough mockups), "
-                      "and the skip drops mockup refinement, so the run starts at Requirements Analysis. The spec in "
-                      "`discovery/prototype/` stands in for the screens. Each stage gets one review pass whose findings "
-                      "are shown at its approval, and the run ends at Build and Test. If you need the skipped stage, "
-                      "drop `--skip refined-mockups` before you start, or bring it back during the run with `/aidlc --add <stage>`."),
+        "plan_note": ("The `{plan}` in front of the request has AI-DLC's composer read the request and the document "
+                      "and propose which stages to run and which to skip. The proposal runs only once approved: if it "
+                      "holds Ideation stages this package already answers (intent, feasibility, scope, rough mockups), "
+                      "drop them at the approval, and add a stage it left out that you need. `--depth minimal` keeps each "
+                      "stage to a few questions and `--test-strategy minimal` writes the tests each requirement needs, "
+                      "so the answers must be in the document and the request names the parts to follow. For a deeper "
+                      "run, start with other values for the two."),
         "rules_note": ("`project-rules.md` holds the rules for using this package (features out of scope, services "
                        "nobody asked for, the prototype, open questions) in AI-DLC's rule shape. In memory/project.md "
                        "every stage reads them, even when the conversation grows long or a new chat goes on with "
@@ -1430,8 +1436,8 @@ _START_PROMPT = {
 _START_SKILL = {
     "ko": (" 프로토타입 중 앱이 아니라 AI 도구 형태(skill과 연결할 도구)로 검증한 것이 있습니다{list}. 검증한 skill은 "
            "{sk}skill/, 연결할 도구는 {sk}mcp-spec.md(있는 경우), 기록 규칙은 {sk}record-rules.md(있는 경우), 검증 환경과 "
-           "실제 도구의 차이는 {sk}fidelity.md에 있으니 요구사항 분석에서 함께 읽어 주세요. mcp-spec.md에서 "
-           "비워 둔 접속 대상과 권한은 추측으로 채우지 말고 먼저 질문해 주세요."),
+           "실제 도구의 차이는 {sk}fidelity.md에 있으니 요구사항 분석에서 함께 읽는다. mcp-spec.md에서 "
+           "비워 둔 접속 대상과 권한은 추측으로 채우지 않고 먼저 질문한다."),
     "en": (" Some prototypes were validated as an AI tool (skills and the tools they connect to) rather than an "
            "app{list}. The validated skills are in {sk}skill/, the tools to connect in {sk}mcp-spec.md (where "
            "there is one), the "
@@ -1445,7 +1451,7 @@ _SKILL_LIST = {"ko": " (프로토타입별 폴더 <폴더>: {names})", "en": " (
 #: "build the product" sentence because it narrows it; `{sk}` as in `_START_SKILL`.
 _START_AI_TOOL = {
     "ko": (" 이 제품은 새 앱이 아니라 사용자가 이미 쓰는 AI 도구에서 돌아가는 skill입니다. 만들 것은 {sk}mcp-spec.md의 "
-           "도구를 실제 시스템에 잇는 연결과, {sk}record-rules.md가 있으면 그 기록이며, 새 화면이나 앱은 만들지 마세요."),
+           "도구를 실제 시스템에 잇는 연결과, {sk}record-rules.md가 있으면 그 기록이며, 새 화면이나 앱은 만들지 않는다."),
     "en": (" It is not a new app: it is skills that run in the AI tool the users already have. What to build is "
            "connecting the tools in {sk}mcp-spec.md to the real systems, and the recording in {sk}record-rules.md "
            "where there is one; do not build new screens or an app."),
@@ -1480,10 +1486,11 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
             narrow = _START_AI_TOOL.get(language, _START_AI_TOOL["ko"]).replace("{sk}", sk)
             for k in ("first", "first_tech", "v1_first", "v1_first_tech"):
                 t[k] += narrow
+    # The v2 request quotes its words after the flags, as `/aidlc compose` takes them; the texts use no double quote.
     return (f"{t['title']}\n\n{t['lead']}\n\n"
-            f"## AI-DLC v2\n\n```text\n/aidlc {AIDLC_PLAN} {t['first']} {t['rules']} {t['rest']}\n```\n\n"
+            f"## AI-DLC v2\n\n```text\n/aidlc {AIDLC_PLAN} \"{t['first']} {t['rules']} {t['rest']}\"\n```\n\n"
             f"{t['plan_note']}\n\n{t['rules_note']}\n\n{t['codex']}\n\n{t['tech_note']}\n\n"
-            f"```text\n/aidlc {AIDLC_PLAN} {t['first_tech']} {t['rules']} {t['rest']}\n```\n\n"
+            f"```text\n/aidlc {AIDLC_PLAN} \"{t['first_tech']} {t['rules']} {t['rest']}\"\n```\n\n"
             f"## AI-DLC v1\n\n{t['v1_lead']}\n\n"
             f"```text\n{AIDLC_V1} {t['v1_first']} {t['v1_rules']} {t['rest']}\n```\n\n"
             f"{t['tech_note']}\n\n```text\n{AIDLC_V1} {t['v1_first_tech']} {t['v1_rules']} {t['rest']}\n```\n")
