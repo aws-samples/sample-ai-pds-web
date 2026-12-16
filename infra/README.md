@@ -32,7 +32,10 @@ HostingStack created (the instance role, the origin secret, the VPC origin) and 
   them at run time — `aipds-harden sync` at boot and every 2 minutes after. A missing parameter leaves
   the feature off; it never turns a running one off. HostingStack's own app origin (the frontend's
   `APP_BASE_URL`) comes the same way: its distribution reaches the instance through a VPC origin, so the
-  instance's user-data cannot reference the distribution.
+  instance's user-data cannot reference the distribution. The ARN of the KMS key that seals MCP document
+  import tokens (`/aipds/mcp-kms-key-arn`) comes the same way; `aipds-harden` writes it with the app origin
+  into a backend drop-in (`mcp.conf`) as `AIPDS_MCP_KMS_KEY_ID` and `AIPDS_APP_ORIGIN`. The key outlives
+  the stack (RETAIN).
 - **Two ways to deploy them** (`lib/sandbox-stacks.ts`). In a new environment they take HostingStack's
   values as cross-stack references, so one `cdk deploy --all` does everything. In a running
   environment the five values are pinned with env (`AIPDS_INSTANCE_ROLE_ARN`, `AIPDS_VPC_ORIGIN_ID`,
@@ -161,7 +164,7 @@ npm test     # no credentials needed — pure functions + assertions on the synt
 | File | What it guards |
 |---|---|
 | `user-data.assert.ts` | The boot script — nginx-vs-shell escaping, non-root execution (Claude Code refuses `bypassPermissions` at euid 0), proxy buffers large enough for JWT cookies, two distinct config dirs, an nginx request-body limit equal to the one `aipds-update` applies to running instances, `aipds-update` shipping, `aipds-harden boot` running before the services start, and no app URL in user-data (it would reference the distribution) |
-| `hosting-stack.assert.ts` | Private-subnet instance with one NAT and no EIP, prefix-list-only security group (no SSH), EC2/EBS/instance role, the VPC origin (HTTP to the instance) behind CloudFront with its origin header and HTTPS redirect, the app origin passed through SSM rather than user-data, chosen AZs, and the **app client drift check** |
+| `hosting-stack.assert.ts` | Private-subnet instance with one NAT and no EIP, prefix-list-only security group (no SSH), EC2/EBS/instance role, the VPC origin (HTTP to the instance) behind CloudFront with its origin header and HTTPS redirect, the app origin passed through SSM rather than user-data, chosen AZs, the **app client drift check**, and the MCP token KMS key (rotation, RETAIN, encryption-context condition) |
 | `auth-stack.assert.ts` | No self-signup, alias username, groups, managed login v2, code-only client, the three seeding steps |
 | `auth-client-config.assert.ts` | Token validity that **outlasts one prototype build**, seed and group constants, callback/logout URLs |
 | `preview-stack.assert.ts` | Only prototype paths reach the origin, through HostingStack's VPC origin, both secret headers are attached, the instance role can read the preview secret, and no instance-side resource is created |

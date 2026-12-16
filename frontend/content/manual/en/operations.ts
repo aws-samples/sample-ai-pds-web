@@ -43,7 +43,7 @@ order.
 |---|---|
 | \`AipdsDrillStack\` | The artifacts S3 bucket + the backend execution role |
 | \`AipdsAuthStack\` | Cognito user pool + hosted sign-in + role groups + seed accounts |
-| \`AipdsHostingStack\` | VPC + EC2 + CloudFront |
+| \`AipdsHostingStack\` | VPC + EC2 + CloudFront + the KMS key that seals [external document](/manual#mcp-servers) tokens |
 | \`AipdsPreviewStack\` | A CloudFront distribution just for prototype previews ([sharing the preview](/manual#share)) |
 | \`AipdsAgentCredsStack\` | A Bedrock-only role for the sandboxed agents and prototypes ([sandbox](/manual#sandbox)) |
 | \`AipdsUploadCorsStack\` | Lets the instance keep its app address in the bucket's CORS — this is what makes the upload in [project import](/manual#transfer-project) work |
@@ -281,7 +281,11 @@ continuously, storage, plus a Bedrock call per conversation turn) — take it do
 
 If HostingStack has [termination protection](/manual#hotfix) on, the deletion is refused. Turn it off
 first with
-\`aws cloudformation update-termination-protection --stack-name AipdsHostingStack --no-enable-termination-protection\`.`,
+\`aws cloudformation update-termination-protection --stack-name AipdsHostingStack --no-enable-termination-protection\`.
+
+The **KMS key that seals [external document](/manual#mcp-servers) tokens is retained** — deleting it would leave
+stored tokens unreadable for good. To clean up completely, schedule the key's deletion in the KMS console (7–30 day
+waiting period).`,
     },
     { kind: "heading", id: "troubleshooting", text: "Troubleshooting" },
     {
@@ -303,6 +307,9 @@ first with
 | Start hosting or export is refused because a build session is open | The AI is still working in that session or waiting for an answer to its questions. Press **Open session** on the card, then let the build finish or press **Done** in the panel, and try again. A session the AI has stopped working in is not refused — it is closed and the request goes ahead ([the build session](/manual#session)) |
 | I refreshed while the AI was working | That is fine. The workspace reattaches to the task in progress as it opens, and the input stays locked until the task finishes. Opening the same project in another tab shows the same task |
 | Chat history looks empty | The instance may have been replaced. If a refresh does not bring it back, check the backend log |
+| The import dialog says *no token encryption key is set* | The backend has not received the KMS key and app origin yet. Once both exist, \`aipds-harden sync\` (every 2 minutes) writes \`/aipds/mcp-kms-key-arn\` and the app origin into the backend and restarts it. \`systemctl cat aipds-backend\` should show \`AIPDS_MCP_KMS_KEY_ID\` in \`mcp.conf\` |
+| The Atlassian consent screen blocks the connection | The customer's organization restricts domains for AI tools. Its administrator adds this app's address under Atlassian Administration → Rovo → Rovo MCP server → Domain settings |
+| Importing a Confluence page says *a permission import needs was not granted*, or Confluence is missing | Confluence read access was left out at consent. Check that Confluence **Read** is on under the organization's Rovo MCP server → Permissions, then connect again |
 | One feature fails and the screen gives no reason | Usually IAM. \`AccessDenied\` in the backend log names the action |
 | SSH does not connect | By design. There is no SSH port; only SSM is open |
 

@@ -168,7 +168,8 @@ earlier copy is used.** A notice above the input says so and only one chip stays
 read the same document twice. Same name with changed content is stored as a new version; the earlier
 file is not overwritten.
 
-Interview notes, requirement lists and market research go here, and the AI writes from them.
+Interview notes, requirement lists and market research go here, and the AI writes from them. If they live in Jira
+or Confluence, pick them with [importing external documents](/manual#import-external) instead of downloading them.
 
 While answering a question form, use **Attach files** in its submit bar. Files attached there go
 with the answers, so answering "I will attach the data" needs no separate chat message.`,
@@ -193,7 +194,12 @@ import it again when you need them. Importing an unchanged document again reuses
 You connect with your own account, so you can import **only what that account can read**. Imported documents go
 into the project export and the handoff package just like attached files — pick only what you need from
 confidential spaces. **Disconnect** in the import dialog ends the connection at any time. The shared viewer
-account cannot connect.`,
+account cannot connect.
+
+When the import dialog suggests **Connect again**, just press it. A connection ends in a few known ways: the source
+system withdrew it after a long time unused, your administrator changed the server's address (the token is
+deleted, never sent to the new address), or a permission was not allowed when you first connected. In the last
+case, allow every permission on the consent screen.`,
     },
     { kind: "heading", id: "work-context", text: "Work context (optional)" },
     {

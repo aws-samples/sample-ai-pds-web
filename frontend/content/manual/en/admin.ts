@@ -159,6 +159,9 @@ fetches only the documents a user picked and stores them as attached files.
   cannot be picked, and the backend never calls them.
 - **Turn on / off**: a new server is saved turned off. A server that is off is hidden from users and refuses
   imports, but users' connections are kept, so turning it back on needs no new consent.
+- **Edit**: name and tools change at once. **Changing the URL ends every user's connection** — users consented to
+  the previous server, so their tokens are deleted rather than sent to the new address, and they connect again. If
+  you add tools, they need new permissions, so ask users to connect again.
 - **Delete**: removes every user's connection (token). Documents already imported stay in their projects.
 
 Each user connects with **their own account**, so the source system's permissions apply as they are. Tokens are

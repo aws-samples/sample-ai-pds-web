@@ -30,7 +30,9 @@
   SSM 파라미터를 쓰고(`lib/instance-params.ts`) 인스턴스가 실행 시점에 읽는다 — 부팅 때와 그 뒤
   2분마다 `aipds-harden sync`. 파라미터가 없으면 그 기능은 꺼진 채이고, 켜져 있던 것을 끄지는 않는다.
   HostingStack 자신의 앱 오리진(프런트엔드의 `APP_BASE_URL`)도 같은 길로 온다: 그 배포가 VPC 오리진으로
-  인스턴스를 가리키므로 인스턴스의 user-data가 배포를 참조할 수 없다.
+  인스턴스를 가리키므로 인스턴스의 user-data가 배포를 참조할 수 없다. MCP 문서 가져오기의 토큰을 암호화하는 KMS 키
+  ARN(`/aipds/mcp-kms-key-arn`)도 같은 길로 오고, `aipds-harden`이 앱 오리진과 함께 백엔드 drop-in(`mcp.conf`)에
+  `AIPDS_MCP_KMS_KEY_ID`·`AIPDS_APP_ORIGIN`으로 넣는다. 이 키는 스택을 지워도 남는다(RETAIN).
 - **배포하는 두 가지 방식**(`lib/sandbox-stacks.ts`). 새 환경에서는 HostingStack의 값을 스택 간
   참조로 받으므로 `cdk deploy --all` 한 번이면 된다. 떠 있는 환경에서는 다섯 값을 env로 고정한다
   (`AIPDS_INSTANCE_ROLE_ARN`, `AIPDS_VPC_ORIGIN_ID`, `AIPDS_ORIGIN_PRIVATE_DNS`,
@@ -151,7 +153,7 @@ npm test     # 자격증명 불필요 — 순수 함수 + 합성된 템플릿에
 | 파일 | 지키는 것 |
 |---|---|
 | `user-data.assert.ts` | 부팅 스크립트 — nginx 변수와 셸 변수의 이스케이프, 비루트 실행(Claude Code는 euid 0에서 `bypassPermissions`를 거부한다), JWT 쿠키가 들어갈 프록시 버퍼, 서로 다른 두 config dir, `aipds-update`가 떠 있는 인스턴스에 맞추는 값과 같은 nginx 요청 바디 상한, `aipds-update` 설치, 서비스 기동 전 `aipds-harden boot`, user-data에 앱 주소가 없는 것(배포를 참조하면 순환이다) |
-| `hosting-stack.assert.ts` | NAT 1개에 EIP 없는 프라이빗 서브넷 인스턴스, 프리픽스 리스트 전용 SG(SSH 없음), EC2/EBS/인스턴스 롤, CloudFront 뒤의 VPC 오리진(인스턴스까지 HTTP)과 오리진 헤더·HTTPS 리다이렉트, user-data가 아닌 SSM으로 넘기는 앱 오리진, 지정한 AZ, **앱 클라이언트 드리프트 검사** |
+| `hosting-stack.assert.ts` | NAT 1개에 EIP 없는 프라이빗 서브넷 인스턴스, 프리픽스 리스트 전용 SG(SSH 없음), EC2/EBS/인스턴스 롤, CloudFront 뒤의 VPC 오리진(인스턴스까지 HTTP)과 오리진 헤더·HTTPS 리다이렉트, user-data가 아닌 SSM으로 넘기는 앱 오리진, 지정한 AZ, **앱 클라이언트 드리프트 검사**, MCP 토큰 KMS 키(회전·RETAIN·암호화 컨텍스트 조건) |
 | `auth-stack.assert.ts` | 셀프 사인업 차단, 별칭 username, 그룹, managed login v2, 코드 전용 클라이언트, 시딩 3단계 |
 | `auth-client-config.assert.ts` | **프로토타입 빌드 한 번보다 긴** 토큰 유효기간, 시드·그룹 상수, 콜백/로그아웃 URL |
 | `preview-stack.assert.ts` | 프로토타입 경로만 HostingStack의 VPC 오리진으로 오리진에 닿는 것, 두 비밀 헤더, 인스턴스 롤의 프리뷰 시크릿 읽기, 인스턴스 쪽 리소스를 만들지 않는 것 |
