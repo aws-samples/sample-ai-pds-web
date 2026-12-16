@@ -162,10 +162,13 @@ is a normal ending, not a dropped connection. The conversation does not close wi
 panel (after a refresh, the next day, even after a server replacement) and everything from the
 first build on is there, in order. **Reset** clears that conversation too.
 
-A session the AI has not declared finished stays open, and while it does, **Start hosting**,
-**Stop hosting** and [exporting the project](/manual#transfer-project) are refused. The reason appears
-on the card itself. Press **Open session** on that card, then **Done** in the panel to close the
-session, and try again.
+A session the AI has not declared finished stays open. While the AI is working in it or waiting for
+an answer to its questions, **Start hosting** and [exporting the project](/manual#transfer-project)
+are refused, and the reason appears on the card itself. The card's button then reads **Open session**
+— open the panel and let the build finish, or press **Done** to close the session, and try again. A
+session the AI has stopped working in (say, the browser was closed in the middle of a modification)
+does not block anything: Start hosting or export closes it and goes ahead, and the conversation stays,
+so the next **Modify** picks it up.
 
 **N% context left** above the message box is the same indicator as in the workspace. A build runs
 many tools, so it drops quickly. Opening a finished build with **Modify** starts a fresh

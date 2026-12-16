@@ -216,6 +216,34 @@ def test_export_409_while_a_build_session_is_running(env):
     assert resp.json()["detail"] == "build_session_active"
 
 
+def test_export_closes_an_idle_build_session_instead_of_refusing(env):
+    """A session left in `ready` (browser closed mid-modification) writes nothing, so it
+    is closed and the export goes ahead instead of a 409 the card gives no way out of."""
+    env["s3"].blobs[SPEC_KEY] = "# spec"
+
+    class _Idle:
+        status = "ready"
+        closed = False
+
+        class turns:
+            @staticmethod
+            def current():
+                return None
+
+        async def close(self):
+            self.closed = True
+            self.status = "closed"
+
+    idle = _Idle()
+    app_module.proto_sessions[(PID, SLUG)] = idle
+
+    resp = client.get(f"/projects/{PID}/export")
+
+    assert resp.status_code == 200
+    assert idle.closed is True
+    assert (PID, SLUG) not in app_module.proto_sessions
+
+
 def test_export_404_for_an_unknown_project(env):
     assert client.get("/projects/nope/export").status_code == 404
 
