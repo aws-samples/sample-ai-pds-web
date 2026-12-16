@@ -9,7 +9,6 @@ import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
-import * as kms from 'aws-cdk-lib/aws-kms';
 import { backendPolicyStatements, MODEL } from './backend-permissions';
 import { DEPLOY_BRANCH, REPO_URL } from './deploy-source';
 import { INSTANCE_PARAMS } from './instance-params';
@@ -275,36 +274,6 @@ export class AipdsHostingStack extends cdk.Stack {
       actions: ['ssm:GetParameter'],
       resources: [cdk.Stack.of(this).formatArn({
         service: 'ssm', resource: 'parameter', resourceName: INSTANCE_PARAMS.appOrigin.slice(1),
-      })],
-    }));
-
-    // --- MCP document import: the key that seals users' OAuth tokens ---
-    // A refresh token opens a user's Jira or Confluence, so the backend never stores one in the
-    // clear (backend/aipds/mcp/tokens.py: a fresh data key per record, AES-GCM). The role may use
-    // the key only with the encryption context the backend sets, so the grant cannot be borrowed to
-    // decrypt anything else with this key. The key outlives the stack (RETAIN): deleting it would
-    // make every stored token unreadable, and users would have to connect again.
-    // The ARN goes through SSM for the same reason as the app origin: changing user-data would
-    // replace the instance (aipds-harden sync_mcp writes it into the backend unit).
-    const mcpTokenKey = new kms.Key(this, 'McpTokenKey', {
-      description: 'AI-PDS: seals users\' MCP OAuth tokens (mcp/tokens/ in the artifact bucket).',
-      enableKeyRotation: true,
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-    });
-    role.addToPolicy(new iam.PolicyStatement({
-      actions: ['kms:GenerateDataKey', 'kms:Decrypt'],
-      resources: [mcpTokenKey.keyArn],
-      conditions: { StringEquals: { 'kms:EncryptionContext:purpose': 'aipds-mcp-token' } },
-    }));
-    new ssm.StringParameter(this, 'McpKmsKeyParam', {
-      parameterName: INSTANCE_PARAMS.mcpKmsKeyArn,
-      stringValue: mcpTokenKey.keyArn,
-      description: 'AI-PDS MCP token key; read by infra/scripts/aipds-harden (backend AIPDS_MCP_KMS_KEY_ID).',
-    });
-    role.addToPolicy(new iam.PolicyStatement({
-      actions: ['ssm:GetParameter'],
-      resources: [cdk.Stack.of(this).formatArn({
-        service: 'ssm', resource: 'parameter', resourceName: INSTANCE_PARAMS.mcpKmsKeyArn.slice(1),
       })],
     }));
 

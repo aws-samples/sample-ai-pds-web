@@ -43,10 +43,11 @@ order.
 |---|---|
 | \`AipdsDrillStack\` | The artifacts S3 bucket + the backend execution role |
 | \`AipdsAuthStack\` | Cognito user pool + hosted sign-in + role groups + seed accounts |
-| \`AipdsHostingStack\` | VPC + EC2 + CloudFront + the KMS key that seals [external document](/manual#mcp-servers) tokens |
+| \`AipdsHostingStack\` | VPC + EC2 + CloudFront |
 | \`AipdsPreviewStack\` | A CloudFront distribution just for prototype previews ([sharing the preview](/manual#share)) |
 | \`AipdsAgentCredsStack\` | A Bedrock-only role for the sandboxed agents and prototypes ([sandbox](/manual#sandbox)) |
 | \`AipdsUploadCorsStack\` | Lets the instance keep its app address in the bucket's CORS — this is what makes the upload in [project import](/manual#transfer-project) work |
+| \`AipdsMcpStack\` | The KMS key that seals users' [external document](/manual#mcp-servers) tokens, and the instance's permission to use it and the bucket's \`mcp/\` |
 
 It takes **15–20 minutes**. Even after \`cdk deploy\` returns, EC2 may still be building the backend
 and frontend, so **a few minutes of 502 responses is normal.** Within a few minutes after that, the
@@ -249,8 +250,8 @@ mean to replace it.`,
     },
     {
       kind: "md",
-      md: `To update just the three instance-side stacks (\`AipdsAgentCredsStack\`, \`AipdsPreviewStack\`,
-\`AipdsUploadCorsStack\`) in such an environment, pin their values with environment variables and
+      md: `To update just the four instance-side stacks (\`AipdsAgentCredsStack\`, \`AipdsPreviewStack\`,
+\`AipdsUploadCorsStack\`, \`AipdsMcpStack\`) in such an environment, pin their values with environment variables and
 deploy them without touching HostingStack. Give all five values or none — the VPC origin ID and the
 instance's private DNS name are the \`VpcOriginId\` and \`OriginPrivateDns\` outputs of HostingStack.`,
     },
@@ -263,7 +264,7 @@ instance's private DNS name are the \`VpcOriginId\` and \`OriginPrivateDns\` out
         "AIPDS_ORIGIN_PRIVATE_DNS=<OriginPrivateDns> \\",
         "AIPDS_ORIGIN_VERIFY_SECRET_ARN=<OriginVerifyHeader secret ARN> \\",
         "AIPDS_ARTIFACTS_BUCKET=<artifacts bucket name> \\",
-        "  npx cdk deploy --exclusively AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack \\",
+        "  npx cdk deploy --exclusively AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack AipdsMcpStack \\",
         "  --require-approval never",
       ],
     },

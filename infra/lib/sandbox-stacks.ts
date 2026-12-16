@@ -4,10 +4,12 @@ import { AipdsPreviewStack } from './aipds-preview-stack';
 import { AipdsAgentCredsStack } from './aipds-agent-creds-stack';
 import { AipdsDrillStack } from './aipds-drill-stack';
 import { AipdsUploadCorsStack } from './aipds-upload-cors-stack';
+import { AipdsMcpStack } from './aipds-mcp-stack';
 
 // The stacks for what the instance turns on by itself after boot: the origin dedicated to prototype previews
 // (aipds-preview-stack.ts), the Bedrock-only role for sandboxed processes (aipds-agent-creds-stack.ts), and the permission
-// to align the bucket CORS (aipds-upload-cors-stack.ts). All three only reference HostingStack's resources (instance role, header secret,
+// to align the bucket CORS (aipds-upload-cors-stack.ts), and the MCP token key with its bucket prefix
+// (aipds-mcp-stack.ts). All four only reference HostingStack's resources (instance role, header secret,
 // VPC origin), and the instance applies them with infra/scripts/aipds-harden sync.
 //
 // There are two ways the values are received.
@@ -65,5 +67,10 @@ export function addSandboxStacks(app: cdk.App, env: cdk.Environment, drill: Aipd
     instanceRoleArn,
     bucketArn: pinned ? `arn:aws:s3:::${pinned.artifactsBucket}` : drill.artifactsBucket.bucketArn,
   });
-  return { preview, agentCreds, uploadCors };
+  const mcp = new AipdsMcpStack(app, 'AipdsMcpStack', {
+    env,
+    instanceRoleArn,
+    bucketArn: pinned ? `arn:aws:s3:::${pinned.artifactsBucket}` : drill.artifactsBucket.bucketArn,
+  });
+  return { preview, agentCreds, uploadCors, mcp };
 }

@@ -155,10 +155,11 @@ npx cdk deploy --all --require-approval never \
 |---|---|
 | `AipdsDrillStack` | S3 artifact bucket + backend execution role |
 | `AipdsAuthStack` | Cognito User Pool + hosted sign-in + `admin`/`pm` groups + two seed accounts |
-| `AipdsHostingStack` | VPC (private subnet + one NAT) + EC2 (AL2023, m7i.2xlarge) + CloudFront through a VPC origin + a KMS key that seals MCP tokens |
+| `AipdsHostingStack` | VPC (private subnet + one NAT) + EC2 (AL2023, m7i.2xlarge) + CloudFront through a VPC origin |
 | `AipdsPreviewStack` | A separate CloudFront distribution that serves only prototypes |
 | `AipdsAgentCredsStack` | The Bedrock-only role the sandboxed agents and prototypes run with |
 | `AipdsUploadCorsStack` | Lets the instance keep its app origin in the bucket's CORS (project import uploads straight to S3) |
+| `AipdsMcpStack` | The KMS key that seals users' tokens for Jira and Confluence import (MCP) + the bucket's `mcp/` prefix |
 
 - **It takes 15–20 minutes**, and CloudFront may answer 502 for a few minutes after `cdk deploy`
   returns while the instance finishes its first build. A few minutes later the instance turns on the

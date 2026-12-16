@@ -697,22 +697,3 @@ function assertFirstCallSubscription(t: Template) {
     },
   });
 }
-
-// ---- MCP token key ----
-// The backend seals users' MCP OAuth tokens with this key (backend/aipds/mcp/tokens.py). Without the
-// grant every connect fails with AccessDenied that only the backend log shows; without the condition the
-// role could use the key for anything. The key must survive the stack: losing it strands every token.
-{
-  const t = makeHosting();
-  t.hasResourceProperties('AWS::KMS::Key', { EnableKeyRotation: true });
-  t.hasResource('AWS::KMS::Key', { DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
-  t.hasResourceProperties('AWS::IAM::Policy', {
-    PolicyDocument: {
-      Statement: Match.arrayWith([Match.objectLike({
-        Action: ['kms:GenerateDataKey', 'kms:Decrypt'],
-        Condition: { StringEquals: { 'kms:EncryptionContext:purpose': 'aipds-mcp-token' } },
-      })]),
-    },
-  });
-  t.hasResourceProperties('AWS::SSM::Parameter', { Name: '/aipds/mcp-kms-key-arn' });
-}

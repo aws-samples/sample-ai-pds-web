@@ -232,7 +232,7 @@ sync_cors() {
   fi
 }
 
-# The backend's MCP import settings: the KMS key that seals users' tokens (HostingStack) and the app
+# The backend's MCP import settings: the KMS key that seals users' tokens (AipdsMcpStack) and the app
 # origin the OAuth redirect URI is built on. Without both, users cannot connect -- there is no fallback.
 # With $1=1, restarts the backend when the value changed (only if it is up).
 sync_mcp() {

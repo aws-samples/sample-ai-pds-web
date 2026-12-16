@@ -41,10 +41,11 @@ Bedrock의 Claude 모델은 계정에서 처음 호출될 때 AWS Marketplace �
 |---|---|
 | \`AipdsDrillStack\` | 산출물 S3 버킷 + 백엔드 실행 롤 |
 | \`AipdsAuthStack\` | Cognito User Pool + 로그인 화면 + 역할 그룹 + 시드 계정 |
-| \`AipdsHostingStack\` | VPC + EC2 + CloudFront + [외부 문서 연결](/manual#mcp-servers)의 토큰을 암호화하는 KMS 키 |
+| \`AipdsHostingStack\` | VPC + EC2 + CloudFront |
 | \`AipdsPreviewStack\` | 프로토타입 프리뷰 전용 CloudFront ([프리뷰 공유하기](/manual#share)) |
 | \`AipdsAgentCredsStack\` | 샌드박스의 에이전트·프로토타입이 받는, Bedrock 호출만 되는 롤 ([샌드박스](/manual#sandbox)) |
 | \`AipdsUploadCorsStack\` | 인스턴스가 버킷 CORS에 자기 앱 주소를 유지하는 권한 — [프로젝트 가져오기](/manual#transfer-project)의 업로드가 이것으로 동작합니다 |
+| \`AipdsMcpStack\` | [외부 문서 연결](/manual#mcp-servers)의 사용자 토큰을 암호화하는 KMS 키와, 인스턴스가 그 키와 버킷의 \`mcp/\`를 쓰는 권한 |
 
 **15~20분** 걸립니다. \`cdk deploy\`가 끝난 뒤에도 EC2가 백엔드·프론트를 빌드하고 있을 수 있어
 **몇 분간 502가 나오는 것은 정상입니다.** 그 뒤 몇 분 안에 인스턴스가 샌드박스와 프리뷰 설정을
@@ -237,8 +238,8 @@ AMI가 고정되어 있지 않고 user-data가 템플릿의 일부라서, 인프
     },
     {
       kind: "md",
-      md: `그런 환경에서 인스턴스 쪽 세 스택(\`AipdsAgentCredsStack\`·\`AipdsPreviewStack\`·
-\`AipdsUploadCorsStack\`)만 갱신하려면 그 값을 환경변수로 고정해 HostingStack을 건드리지 않고
+      md: `그런 환경에서 인스턴스 쪽 네 스택(\`AipdsAgentCredsStack\`·\`AipdsPreviewStack\`·
+\`AipdsUploadCorsStack\`·\`AipdsMcpStack\`)만 갱신하려면 그 값을 환경변수로 고정해 HostingStack을 건드리지 않고
 배포합니다. 다섯 값은 모두 함께 주거나 모두 비워야 합니다 — VPC 오리진 ID와 인스턴스의 프라이빗 DNS
 이름은 HostingStack의 \`VpcOriginId\`·\`OriginPrivateDns\` 출력입니다.`,
     },
@@ -251,7 +252,7 @@ AMI가 고정되어 있지 않고 user-data가 템플릿의 일부라서, 인프
         "AIPDS_ORIGIN_PRIVATE_DNS=<OriginPrivateDns> \\",
         "AIPDS_ORIGIN_VERIFY_SECRET_ARN=<OriginVerifyHeader secret ARN> \\",
         "AIPDS_ARTIFACTS_BUCKET=<artifacts bucket name> \\",
-        "  npx cdk deploy --exclusively AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack \\",
+        "  npx cdk deploy --exclusively AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack AipdsMcpStack \\",
         "  --require-approval never",
       ],
     },

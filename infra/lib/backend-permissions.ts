@@ -59,7 +59,9 @@ export const INVOKABLE_MODEL_ARNS = (account: string) => [
 // for their own (backend/aipds/import_staging.py).
 // mcp/* holds the MCP servers an admin registered for document import (mcp/servers.json) and each
 // user's tokens for them, sealed with the MCP KMS key (mcp/tokens/). Deployment-wide, so outside
-// projects/ (backend/aipds/mcp/registry.py, backend/aipds/mcp/tokens.py).
+// projects/ (backend/aipds/mcp/registry.py, backend/aipds/mcp/tokens.py). AipdsMcpStack grants the same
+// prefix to the instance role again, so a running environment gets it with the token key by deploying
+// that stack alone, without HostingStack (lib/aipds-mcp-stack.ts).
 const BACKEND_BUCKET_PREFIXES = [
   'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*', 'mcp/*',
 ] as const;

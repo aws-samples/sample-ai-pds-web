@@ -42,8 +42,8 @@ function build(pinned?: typeof PINNED) {
 }
 
 {
-  const { preview, agentCreds, uploadCors, dependsOnHosting, dependsOnDrill } = build(PINNED);
-  for (const stack of [preview, agentCreds, uploadCors]) {
+  const { preview, agentCreds, uploadCors, mcp, dependsOnHosting, dependsOnDrill } = build(PINNED);
+  for (const stack of [preview, agentCreds, uploadCors, mcp]) {
     assert.ok(!dependsOnDrill(stack),
       `${stack.stackName} must not depend on DrillStack when pinned — deploying it would redeploy `
       + 'the bucket stack (and its CORS) too');
@@ -56,8 +56,8 @@ function build(pinned?: typeof PINNED) {
 }
 
 {
-  const { preview, agentCreds, uploadCors, dependsOnHosting } = build();
-  for (const stack of [preview, agentCreds, uploadCors]) {
+  const { preview, agentCreds, uploadCors, mcp, dependsOnHosting } = build();
+  for (const stack of [preview, agentCreds, uploadCors, mcp]) {
     assert.ok(dependsOnHosting(stack),
       `${stack.stackName} takes HostingStack's values in a new environment — deploy --all orders it after`);
   }

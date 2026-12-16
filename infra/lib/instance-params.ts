@@ -19,7 +19,7 @@ export const INSTANCE_PARAMS = {
   /** AipdsPreviewStack's preview origin and the ARN of the secret-header secret. */
   previewOrigin: '/aipds/preview-origin',
   previewSecretArn: '/aipds/preview-secret-arn',
-  /** HostingStack's KMS key for MCP tokens. With the app origin, boot gives the backend AIPDS_MCP_KMS_KEY_ID
+  /** AipdsMcpStack's KMS key for MCP tokens. With the app origin, boot gives the backend AIPDS_MCP_KMS_KEY_ID
    *  and AIPDS_APP_ORIGIN; without it users cannot connect to MCP servers. */
   mcpKmsKeyArn: '/aipds/mcp-kms-key-arn',
 } as const;

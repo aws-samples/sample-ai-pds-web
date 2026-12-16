@@ -8,6 +8,7 @@ import { INSTANCE_PARAMS } from '../lib/instance-params';
 import { AipdsAgentCredsStack } from '../lib/aipds-agent-creds-stack';
 import { AipdsPreviewStack } from '../lib/aipds-preview-stack';
 import { AipdsUploadCorsStack } from '../lib/aipds-upload-cors-stack';
+import { AipdsMcpStack } from '../lib/aipds-mcp-stack';
 import { AipdsDrillStack } from '../lib/aipds-drill-stack';
 
 // The parameter names the stacks write (lib/instance-params.ts) and the names the instance reads (scripts/aipds-harden) must
@@ -74,6 +75,9 @@ assert.match(preview, /if \[ "\$\{1:-\}" = "--no-restart" \]; then/,
     new AipdsUploadCorsStack(app, 'UploadCors', {
       env, instanceRoleArn: role, bucketArn: 'arn:aws:s3:::aipdsdrillstack-artifacts-x',
     }),
+    new AipdsMcpStack(app, 'Mcp', {
+      env, instanceRoleArn: role, bucketArn: 'arn:aws:s3:::aipdsdrillstack-artifacts-x',
+    }),
   ];
   const names = stacks.flatMap((st) =>
     Object.values(Template.fromStack(st).findResources('AWS::IAM::Policy'))
@@ -94,6 +98,28 @@ assert.match(preview, /if \[ "\$\{1:-\}" = "--no-restart" \]; then/,
   assert.ok(mergeRule.includes(`"AllowedHeaders": ${JSON.stringify(rule.AllowedHeaders)}`), 'headers');
   assert.ok(mergeRule.includes(`"ExposeHeaders": ${JSON.stringify(rule.ExposedHeaders)}`), 'exposed');
   assert.ok(mergeRule.includes(`"MaxAgeSeconds": ${rule.MaxAge}`), 'max age');
+}
+
+// AipdsMcpStack: the backend seals users' MCP tokens with this key (backend/aipds/mcp/tokens.py). Without the grant
+// every connect fails with AccessDenied that only the backend log shows; without the condition the role could use the
+// key for anything. The key must survive the stack: losing it strands every token. The bucket prefix comes with it,
+// because a running instance role gets the shared policy only from a HostingStack deploy.
+{
+  const app = new cdk.App();
+  const t = Template.fromStack(new AipdsMcpStack(app, 'Mcp2', {
+    env: { account: '123456789012', region: 'ap-northeast-2' },
+    instanceRoleArn: 'arn:aws:iam::123456789012:role/AipdsHostingStack-InstanceRole',
+    bucketArn: 'arn:aws:s3:::aipdsdrillstack-artifacts-x',
+  }));
+  t.hasResourceProperties('AWS::KMS::Key', { EnableKeyRotation: true });
+  t.hasResource('AWS::KMS::Key', { DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
+  t.hasResourceProperties('AWS::SSM::Parameter', { Name: INSTANCE_PARAMS.mcpKmsKeyArn });
+  const statements = Object.values(t.findResources('AWS::IAM::Policy'))
+    .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+  const kmsStmt = statements.find((st: any) => JSON.stringify(st.Action).includes('kms:Decrypt'));
+  assert.deepStrictEqual(kmsStmt.Condition,
+    { StringEquals: { 'kms:EncryptionContext:purpose': 'aipds-mcp-token' } });
+  assert.ok(statements.some((st: any) => JSON.stringify(st.Resource).includes('/mcp/*')), 'mcp/* objects');
 }
 
 console.log('OK  instance params: stacks and aipds-harden agree; boot applies without restarting');

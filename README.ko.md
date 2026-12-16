@@ -148,10 +148,11 @@ npx cdk deploy --all --require-approval never \
 |---|---|
 | `AipdsDrillStack` | S3 아티팩트 버킷 + 백엔드 실행 롤 |
 | `AipdsAuthStack` | Cognito User Pool + 로그인 화면 + `admin`/`pm` 그룹 + 시드 계정 2개 |
-| `AipdsHostingStack` | VPC(프라이빗 서브넷 + NAT 1개) + EC2(AL2023, m7i.2xlarge) + VPC 오리진으로 붙는 CloudFront + MCP 토큰 암호화용 KMS 키 |
+| `AipdsHostingStack` | VPC(프라이빗 서브넷 + NAT 1개) + EC2(AL2023, m7i.2xlarge) + VPC 오리진으로 붙는 CloudFront |
 | `AipdsPreviewStack` | 프로토타입만 서빙하는 별도 CloudFront |
 | `AipdsAgentCredsStack` | 샌드박스의 에이전트·프로토타입이 쓰는 Bedrock 전용 롤 |
 | `AipdsUploadCorsStack` | 인스턴스가 버킷 CORS에 자기 앱 오리진을 유지하는 권한(프로젝트 가져오기는 S3로 직접 올린다) |
+| `AipdsMcpStack` | Jira·Confluence 문서 가져오기(MCP)의 사용자 토큰을 암호화하는 KMS 키 + 버킷 `mcp/` 권한 |
 
 - **15~20분 걸린다.** `cdk deploy`가 끝난 뒤에도 인스턴스가 첫 빌드를 마치는 몇 분 동안
   CloudFront가 502를 줄 수 있다. 그 몇 분 뒤 인스턴스가 샌드박스·IMDS 차단·프리뷰 오리진을
