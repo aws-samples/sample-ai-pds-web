@@ -23,6 +23,7 @@ for (const [variable, name] of [
   ['PARAM_AGENT_ROLE', INSTANCE_PARAMS.agentRoleArn],
   ['PARAM_PREVIEW_ORIGIN', INSTANCE_PARAMS.previewOrigin],
   ['PARAM_PREVIEW_SECRET', INSTANCE_PARAMS.previewSecretArn],
+  ['PARAM_MCP_KMS_KEY', INSTANCE_PARAMS.mcpKmsKeyArn],
 ]) {
   assert.ok(harden.includes(`\n${variable}=${name}\n`), `aipds-harden ${variable} must be ${name}`);
 }

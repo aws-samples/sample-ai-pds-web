@@ -30,7 +30,7 @@ const ENV = { account: '123456789012', region: 'ap-northeast-2' };
 // pricing/* is the Bedrock price snapshot aipds-update refreshes (pricing/bedrock.json) — a
 // deployment-wide value, so it is outside the project prefix too.
 const BUCKET_PREFIXES = [
-  'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*',
+  'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*', 'mcp/*',
 ];
 
 /** Verify that object permissions (Get/Put/Delete) and list permissions (ListBucket)
@@ -696,4 +696,23 @@ function assertFirstCallSubscription(t: Template) {
       })]),
     },
   });
+}
+
+// ---- MCP token key ----
+// The backend seals users' MCP OAuth tokens with this key (backend/aipds/mcp/tokens.py). Without the
+// grant every connect fails with AccessDenied that only the backend log shows; without the condition the
+// role could use the key for anything. The key must survive the stack: losing it strands every token.
+{
+  const t = makeHosting();
+  t.hasResourceProperties('AWS::KMS::Key', { EnableKeyRotation: true });
+  t.hasResource('AWS::KMS::Key', { DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
+  t.hasResourceProperties('AWS::IAM::Policy', {
+    PolicyDocument: {
+      Statement: Match.arrayWith([Match.objectLike({
+        Action: ['kms:GenerateDataKey', 'kms:Decrypt'],
+        Condition: { StringEquals: { 'kms:EncryptionContext:purpose': 'aipds-mcp-token' } },
+      })]),
+    },
+  });
+  t.hasResourceProperties('AWS::SSM::Parameter', { Name: '/aipds/mcp-kms-key-arn' });
 }
