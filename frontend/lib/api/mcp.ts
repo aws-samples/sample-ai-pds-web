@@ -6,7 +6,11 @@ import { apiFetch } from "./http";
 
 export type McpCapability = "confluence" | "jira";
 
-export interface McpKindTool { name: string; capability: McpCapability; scopes: string[] }
+/** `optional`: adds to an import (Jira comments) without being needed for it. */
+export interface McpKindTool { name: string; capability: McpCapability; scopes: string[]; optional?: boolean }
+
+/** A Jira custom field to include in imported issues (backend registry.JiraField). */
+export interface McpJiraField { id: string; label: string }
 export interface McpKind { kind: string; label: string; default_url: string; tools: McpKindTool[] }
 
 export interface AdminMcpServer {
@@ -22,9 +26,17 @@ export interface AdminMcpServer {
   created_by: string;
   updated_at: string;
   client_registered: boolean;
+  jira_fields: McpJiraField[];
 }
 
-export interface McpServerInput { name: string; kind: string; url: string; tools: string[] }
+export interface McpServerInput {
+  name: string; kind: string; url: string; tools: string[]; jira_fields: McpJiraField[];
+}
+
+/** Must match MAX_JIRA_FIELDS in backend/aipds/mcp/registry.py. */
+export const MAX_JIRA_FIELDS = 10;
+/** Must match MAX_CHILDREN in backend/aipds/mcp/atlassian.py. */
+export const MAX_CHILD_ISSUES = 50;
 
 export async function listMcpKinds(): Promise<McpKind[]> {
   return (await apiFetch<{ kinds: McpKind[] }>("/admin/mcp/kinds"))?.kinds ?? [];
@@ -127,11 +139,13 @@ export interface McpImportResult {
 }
 
 export async function importMcpDocuments(pid: string, serverId: string, kind: McpCapability,
-                                         siteId: string, ids: string[]): Promise<McpImportResult[]> {
+                                         siteId: string, ids: string[],
+                                         includeChildren = false): Promise<McpImportResult[]> {
   const body = await apiFetch<{ results: McpImportResult[] }>(
     `/projects/${encodeURIComponent(pid)}/mcp/import`, {
       method: "POST",
-      body: JSON.stringify({ server_id: serverId, kind, site_id: siteId, ids }),
+      body: JSON.stringify({ server_id: serverId, kind, site_id: siteId, ids,
+                             ...(kind === "jira" ? { include_children: includeChildren } : {}) }),
     });
   return body?.results ?? [];
 }

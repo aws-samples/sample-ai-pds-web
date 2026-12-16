@@ -1171,4 +1171,13 @@ export const en: Record<keyof typeof ko, string> = {
   "err.mcpSiteUnknown": "This account cannot reach that site.",
   "err.mcpKindNotEnabled": "Your administrator has not allowed this kind of document.",
   "err.mcpItemInvalid": "The document id is not valid.",
+  "mcp.optionalTool": "(optional)",
+  "mcp.formJiraFields": "Jira custom fields to import",
+  "mcp.formJiraFieldsHelp": "Add the fields your teams use, such as acceptance criteria or story points. Find a field's id (like customfield_10010) under Jira settings → Issues → Custom fields. Up to {n}.",
+  "mcp.formJiraFieldId": "Field id",
+  "mcp.formJiraFieldLabel": "Label",
+  "mcp.formJiraFieldAdd": "Add field",
+  "mcp.formJiraFieldRemove": "Remove",
+  "mcp.includeChildren": "For an epic, include its child issues (up to {n})",
+  "mcp.close": "Close",
 };

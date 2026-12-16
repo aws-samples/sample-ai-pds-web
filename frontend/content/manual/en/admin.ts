@@ -156,7 +156,11 @@ fetches only the documents a user picked and stores them as attached files.
 
 - **Add server**: picking a kind (Atlassian for now) fills in the URL and tools. Only **read tools** used by import
   can be turned on, and the permissions (scopes) users are asked for follow from the tools you pick. Write tools
-  cannot be picked, and the backend never calls them.
+  cannot be picked, and the backend never calls them. The Jira comments tool (\`listJiraIssueComments\`) is
+  **optional** — turned off, issues are imported without their comments.
+- **Jira custom fields**: add up to 10 fields your teams use, such as acceptance criteria or story points, by id
+  (like \`customfield_10010\`) and label. Field ids differ per site; find them under Jira settings → Issues →
+  Custom fields.
 - **Turn on / off**: a new server is saved turned off. A server that is off is hidden from users and refuses
   imports, but users' connections are kept, so turning it back on needs no new consent.
 - **Edit**: name and tools change at once. **Changing the URL ends every user's connection** — users consented to

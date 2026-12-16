@@ -86,6 +86,43 @@ describe("ImportDocumentsModal", () => {
   });
 });
 
+describe("ImportDocumentsModal Jira options and closing", () => {
+  it("sends include_children for Jira when the box is ticked", async () => {
+    const user = userEvent.setup();
+    servers(true);
+    let importBody: any;
+    server.use(
+      http.get(`${API_BASE_URL}/mcp/servers/srv1/sites`, () =>
+        HttpResponse.json({ sites: [{ id: "site-1", url: "https://acme.example.net", name: "acme.example.net" }] })),
+      http.post(`${API_BASE_URL}/mcp/servers/srv1/search`, () => HttpResponse.json({ items: [
+        { kind: "jira", id: "ABC-1", title: "ABC-1 Login epic", detail: "To Do", updated: "" },
+      ] })),
+      http.post(`${API_BASE_URL}/projects/p1/mcp/import`, async ({ request }) => {
+        importBody = await request.json();
+        return HttpResponse.json({ results: [{ id: "ABC-1", ok: true, path: "uploads/bb/ABC-1.md" }] });
+      }),
+    );
+    render(<ImportDocumentsModal projectId="p1" onClose={vi.fn()} onImported={vi.fn()} />);
+    await user.click(await screen.findByRole("tab", { name: "Jira 이슈" }));
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    await user.click(await screen.findByLabelText(/Login epic/));
+    await user.click(screen.getByLabelText(/하위 이슈도 함께/));
+    await user.click(screen.getByRole("button", { name: "선택한 1개 가져오기" }));
+    expect(importBody).toEqual({ server_id: "srv1", kind: "jira", site_id: "site-1", ids: ["ABC-1"],
+                                 include_children: true });
+  });
+
+  it("closes from the header button", async () => {
+    const user = userEvent.setup();
+    servers(false);
+    const onClose = vi.fn();
+    render(<ImportDocumentsModal projectId="p1" onClose={onClose} onImported={vi.fn()} />);
+    const [header] = screen.getAllByRole("button", { name: "닫기" });
+    await user.click(header);
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
 describe("AttachFilesModal import entry", () => {
   it("shows the import button only when a server is offered", async () => {
     const user = userEvent.setup();

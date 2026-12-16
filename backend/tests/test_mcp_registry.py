@@ -257,3 +257,31 @@ def test_admin_routes_need_admin(monkeypatch):
         assert res.status_code == 403
     finally:
         app_module.app.dependency_overrides.clear()
+
+
+def test_the_comment_tool_is_optional_for_jira():
+    assert ATLASSIAN.capabilities(["searchJiraIssuesUsingJql", "getJiraIssue"]) == ["jira"]
+
+
+@pytest.mark.parametrize("fields,message", [
+    ([("field_1", "x")], "customfield_10010"),
+    ([("customfield_1", " ")], "label"),
+    ([("customfield_1", "a"), ("customfield_1", "b")], "twice"),
+    ([(f"customfield_{i}", "x") for i in range(11)], "at most"),
+])
+def test_jira_fields_are_validated(fields, message):
+    from aipds.mcp.registry import JiraField
+    with pytest.raises(RegistryError) as exc:
+        run(_registry().create(_input(jira_fields=[JiraField(id=i, label=l) for i, l in fields]), by="a"))
+    assert message in str(exc.value)
+
+
+def test_jira_fields_round_trip_through_the_admin_routes(admin):
+    c = admin["client"]
+    body = _body(jira_fields=[{"id": "customfield_10010", "label": "Acceptance criteria"}])
+    server = c.post("/admin/mcp/servers", json=body).json()["server"]
+    assert server["jira_fields"] == [{"id": "customfield_10010", "label": "Acceptance criteria"}]
+    listed = c.get("/admin/mcp/servers").json()["servers"][0]
+    assert listed["jira_fields"] == server["jira_fields"]
+    kinds = c.get("/admin/mcp/kinds").json()["kinds"][0]["tools"]
+    assert next(t for t in kinds if t["name"] == "listJiraIssueComments")["optional"] is True

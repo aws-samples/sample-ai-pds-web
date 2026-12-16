@@ -1216,4 +1216,13 @@ export const ko = {
   "err.mcpSiteUnknown": "이 계정으로 접근할 수 없는 사이트입니다.",
   "err.mcpKindNotEnabled": "관리자가 이 문서 종류를 허용하지 않았습니다.",
   "err.mcpItemInvalid": "문서 ID 형식이 올바르지 않습니다.",
+  "mcp.optionalTool": "(선택)",
+  "mcp.formJiraFields": "가져올 Jira 사용자 정의 필드",
+  "mcp.formJiraFieldsHelp": "인수 조건, 스토리 포인트처럼 팀이 쓰는 필드를 추가합니다. 필드 ID(customfield_10010 형식)는 Jira 설정 → 이슈 → 사용자 정의 필드에서 확인합니다. 최대 {n}개.",
+  "mcp.formJiraFieldId": "필드 ID",
+  "mcp.formJiraFieldLabel": "표시 이름",
+  "mcp.formJiraFieldAdd": "필드 추가",
+  "mcp.formJiraFieldRemove": "삭제",
+  "mcp.includeChildren": "에픽이면 하위 이슈도 함께 담기 (최대 {n}개)",
+  "mcp.close": "닫기",
 } as const;

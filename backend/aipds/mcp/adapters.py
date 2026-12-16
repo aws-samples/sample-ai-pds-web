@@ -24,8 +24,11 @@ class AdapterTool:
     #: OAuth scopes the tool needs on top of the adapter's base scopes.
     scopes: tuple[str, ...]
     #: Which import capability the tool belongs to ("confluence", "jira"): the screen shows
-    #: one search per capability whose tools are all turned on.
+    #: one search per capability whose required tools are all turned on.
     capability: str
+    #: An optional tool adds to an import (Jira comments) but is not needed for it: turning it
+    #: off keeps the capability.
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,13 +64,14 @@ class Adapter:
         return out
 
     def capabilities(self, tool_names: list[str]) -> list[str]:
-        """Capabilities whose every tool is turned on, in adapter order."""
+        """Capabilities whose every required tool is turned on, in adapter order."""
         on = set(tool_names)
         caps: list[str] = []
         for tool in self.tools:
             if tool.capability in caps:
                 continue
-            if all(t.name in on for t in self.tools if t.capability == tool.capability):
+            if all(t.name in on for t in self.tools
+                   if t.capability == tool.capability and not t.optional):
                 caps.append(tool.capability)
         return caps
 
@@ -86,6 +90,7 @@ ATLASSIAN = Adapter(
         AdapterTool("getConfluenceContent", ("read:confluence:agent-interface",), "confluence"),
         AdapterTool("searchJiraIssuesUsingJql", ("search:jira:agent-interface",), "jira"),
         AdapterTool("getJiraIssue", ("read:jira:agent-interface",), "jira"),
+        AdapterTool("listJiraIssueComments", ("read:jira:agent-interface",), "jira", optional=True),
     ),
     # Atlassian's authorization server issues tokens for api.atlassian.com only when asked.
     authorize_params={"audience": "api.atlassian.com"},

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errorMessage";
 import {
-  MAX_IMPORT_ITEMS, connectMcpServer, disconnectMcpServer, importMcpDocuments, listMcpServers,
+  MAX_CHILD_ISSUES, MAX_IMPORT_ITEMS, connectMcpServer, disconnectMcpServer, importMcpDocuments, listMcpServers,
   listMcpSites, rememberMcpReturn, searchMcp,
   type McpCapability, type McpImportResult, type McpItem, type McpServer, type McpServerList, type McpSite,
 } from "@/lib/api/mcp";
@@ -37,6 +37,7 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
   const [error, setError] = useState<string | null>(null);
   const [needsConnect, setNeedsConnect] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
+  const [includeChildren, setIncludeChildren] = useState(false);
 
   const server: McpServer | undefined = list?.servers.find((s) => s.id === serverId);
 
@@ -122,7 +123,7 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
     setBusy("import");
     setError(null);
     try {
-      const results = await importMcpDocuments(projectId, server.id, kind, siteId, picked);
+      const results = await importMcpDocuments(projectId, server.id, kind, siteId, picked, includeChildren);
       const ok = results.filter((r) => r.ok);
       onImported(ok);
       const fail = results.length - ok.length;
@@ -144,7 +145,13 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
          onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mcp-import-title"
            className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl bg-white p-6 shadow-lg outline-none">
-        <h2 id="mcp-import-title" className="text-lg font-bold">{t("mcp.importTitle")}</h2>
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="mcp-import-title" className="text-lg font-bold">{t("mcp.importTitle")}</h2>
+          <button type="button" onClick={onClose} aria-label={t("mcp.close")}
+                  className="-mr-2 -mt-1 rounded-lg px-2 py-1 text-xl leading-none text-slate-500 hover:bg-slate-100">
+            ×
+          </button>
+        </div>
         <p className="mt-1 text-xs text-slate-500">{t("mcp.importHelp")}</p>
 
         {list && !list.available && <p className="mt-4 text-sm text-amber-700">{t("mcp.unavailable")}</p>}
@@ -231,6 +238,12 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
             ))}
           </div>
         )}
+        {items && kind === "jira" && (
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={includeChildren} onChange={(e) => setIncludeChildren(e.target.checked)} />
+            {t("mcp.includeChildren").replace("{n}", String(MAX_CHILD_ISSUES))}
+          </label>
+        )}
         {picked.length >= MAX_IMPORT_ITEMS && (
           <p className="mt-2 text-xs text-amber-700">{t("mcp.maxItems").replace("{n}", String(MAX_IMPORT_ITEMS))}</p>
         )}
@@ -240,7 +253,7 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
 
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">
-            {t("admin.commonCancel")}
+            {t("mcp.close")}
           </button>
           <button type="button" onClick={() => void runImport()} disabled={busy !== null || picked.length === 0}
                   className="rounded-lg bg-violet-600 px-4 py-2 text-sm text-white hover:bg-violet-700 disabled:opacity-50">

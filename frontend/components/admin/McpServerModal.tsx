@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ApiError } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errorMessage";
 import {
-  createMcpServer, updateMcpServer, type AdminMcpServer, type McpKind,
+  MAX_JIRA_FIELDS, createMcpServer, updateMcpServer, type AdminMcpServer, type McpJiraField, type McpKind,
 } from "@/lib/api/mcp";
 import { useT } from "@/lib/i18n/provider";
 
@@ -33,6 +33,7 @@ export function McpServerModal({ kinds, server, onSaved, onClose }: {
   const [name, setName] = useState(server?.name ?? current?.label ?? "");
   const [url, setUrl] = useState(server?.url ?? current?.default_url ?? "");
   const [tools, setTools] = useState<string[]>(server?.tools ?? current?.tools.map((x) => x.name) ?? []);
+  const [jiraFields, setJiraFields] = useState<McpJiraField[]>(server?.jira_fields ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scopes = useMemo(() => toolScopes(current, tools), [current, tools]);
@@ -43,7 +44,15 @@ export function McpServerModal({ kinds, server, onSaved, onClose }: {
     setName(k?.label ?? "");
     setUrl(k?.default_url ?? "");
     setTools(k?.tools.map((x) => x.name) ?? []);
+    setJiraFields([]);
   }
+
+  function setField(i: number, patch: Partial<McpJiraField>) {
+    setJiraFields((prev) => prev.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  }
+
+  // The custom fields matter only when Jira import is possible at all.
+  const jiraOn = current?.tools.some((x) => x.capability === "jira" && tools.includes(x.name)) ?? false;
 
   function toggle(tool: string) {
     setTools((prev) => prev.includes(tool) ? prev.filter((x) => x !== tool) : [...prev, tool]);
@@ -54,7 +63,12 @@ export function McpServerModal({ kinds, server, onSaved, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      const input = { name: name.trim(), kind, url: url.trim(), tools };
+      const input = {
+        name: name.trim(), kind, url: url.trim(), tools,
+        jira_fields: jiraOn
+          ? jiraFields.map((f) => ({ id: f.id.trim(), label: f.label.trim() })).filter((f) => f.id || f.label)
+          : [],
+      };
       if (server) await updateMcpServer(server.id, input);
       else await createMcpServer(input);
       onSaved();
@@ -72,7 +86,7 @@ export function McpServerModal({ kinds, server, onSaved, onClose }: {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="mcp-server-title"
-           className="w-full max-w-lg rounded-xl bg-white p-6 shadow-lg">
+           className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-lg">
         <h2 id="mcp-server-title" className="text-lg font-bold">
           {server ? t("mcp.formTitleEdit") : t("mcp.formTitleAdd")}
         </h2>
@@ -103,12 +117,44 @@ export function McpServerModal({ kinds, server, onSaved, onClose }: {
                   <input type="checkbox" checked={tools.includes(tool.name)}
                          onChange={() => toggle(tool.name)} />
                   <span className="font-mono text-xs">{tool.name}</span>
-                  <span className="text-xs text-slate-500">{capLabel(tool.capability)}</span>
+                  <span className="text-xs text-slate-500">
+                    {capLabel(tool.capability)}{tool.optional ? ` ${t("mcp.optionalTool")}` : ""}
+                  </span>
                 </label>
               ))}
             </div>
             <p className="mt-1 text-xs text-slate-500">{t("mcp.formToolsHelp")}</p>
           </fieldset>
+          {jiraOn && (
+            <fieldset>
+              <legend className="block text-sm font-medium">{t("mcp.formJiraFields")}</legend>
+              <div className="mt-1 space-y-2">
+                {jiraFields.map((f, i) => (
+                  <div key={i} className="flex gap-2">
+                    <input aria-label={`${t("mcp.formJiraFieldId")} ${i + 1}`} value={f.id}
+                           placeholder="customfield_10010" onChange={(e) => setField(i, { id: e.target.value })}
+                           className="w-44 rounded-lg border border-slate-200 p-2 font-mono text-xs" />
+                    <input aria-label={`${t("mcp.formJiraFieldLabel")} ${i + 1}`} value={f.label}
+                           onChange={(e) => setField(i, { label: e.target.value })}
+                           className="flex-1 rounded-lg border border-slate-200 p-2 text-sm" />
+                    <button type="button" onClick={() => setJiraFields((prev) => prev.filter((_, j) => j !== i))}
+                            className="rounded-lg border border-slate-200 px-2 text-xs">
+                      {t("mcp.formJiraFieldRemove")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {jiraFields.length < MAX_JIRA_FIELDS && (
+                <button type="button" onClick={() => setJiraFields((prev) => [...prev, { id: "", label: "" }])}
+                        className="mt-2 rounded-lg border border-slate-200 px-3 py-1 text-xs">
+                  {t("mcp.formJiraFieldAdd")}
+                </button>
+              )}
+              <p className="mt-1 text-xs text-slate-500">
+                {t("mcp.formJiraFieldsHelp").replace("{n}", String(MAX_JIRA_FIELDS))}
+              </p>
+            </fieldset>
+          )}
           <div>
             <p className="text-sm font-medium">{t("mcp.formScopes")}</p>
             <p className="mt-1 break-words font-mono text-xs text-slate-600">{scopes.join(" ") || "—"}</p>

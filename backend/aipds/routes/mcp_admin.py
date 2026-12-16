@@ -13,7 +13,7 @@ from starlette.responses import Response
 from aipds.auth.deps import require_admin
 from aipds.auth.models import Principal
 from aipds.mcp.adapters import ADAPTERS
-from aipds.mcp.registry import McpServer, RegistryError, ServerInput
+from aipds.mcp.registry import JiraField, McpServer, RegistryError, ServerInput
 
 _log = logging.getLogger(__name__)
 
@@ -37,9 +37,15 @@ def admin_view(server: McpServer) -> dict:
             "capabilities": server.capabilities(), "enabled": server.enabled,
             "created_at": server.created_at, "created_by": server.created_by,
             "updated_at": server.updated_at,
+            "jira_fields": [{"id": f.id, "label": f.label} for f in server.jira_fields],
             # Whether the backend has registered its OAuth client there yet. The client id
             # itself is not a secret, but the screen has no use for it.
             "client_registered": server.client is not None}
+
+
+class JiraFieldBody(BaseModel):
+    id: str = Field(max_length=40)
+    label: str = Field(max_length=200)
 
 
 class ServerBody(BaseModel):
@@ -47,6 +53,11 @@ class ServerBody(BaseModel):
     kind: str = Field(max_length=40)
     url: str = Field(max_length=2000)
     tools: list[str] = Field(default_factory=list, max_length=50)
+    jira_fields: list[JiraFieldBody] = Field(default_factory=list, max_length=50)
+
+    def to_input(self) -> ServerInput:
+        return ServerInput(name=self.name, kind=self.kind, url=self.url, tools=self.tools,
+                           jira_fields=[JiraField(id=f.id, label=f.label) for f in self.jira_fields])
 
 
 class EnabledBody(BaseModel):
@@ -58,7 +69,8 @@ async def list_kinds():
     """The server kinds import supports, with the tools an admin can turn on."""
     return {"kinds": [
         {"kind": a.kind, "label": a.label, "default_url": a.default_url,
-         "tools": [{"name": t.name, "capability": t.capability, "scopes": list(t.scopes)}
+         "tools": [{"name": t.name, "capability": t.capability, "scopes": list(t.scopes),
+                    "optional": t.optional}
                    for t in a.tools]}
         for a in ADAPTERS.values()]}
 
@@ -71,7 +83,7 @@ async def list_servers():
 @admin_router.post("/servers", status_code=201)
 async def create_server(body: ServerBody, me: Principal = Depends(require_admin)):
     try:
-        server = await _registry().create(ServerInput(**body.model_dump()), by=me.username)
+        server = await _registry().create(body.to_input(), by=me.username)
     except RegistryError as exc:
         raise _http_error(exc)
     _log.info("MCP server %s (%s) registered by %s", server.id, server.url, me.username)
@@ -83,7 +95,7 @@ async def update_server(server_id: str, body: ServerBody, me: Principal = Depend
     import aipds.app as app_module
     before = await _registry().get(server_id)
     try:
-        server = await _registry().update(server_id, ServerInput(**body.model_dump()))
+        server = await _registry().update(server_id, body.to_input())
     except RegistryError as exc:
         raise _http_error(exc)
     if before is not None and before.url != server.url:

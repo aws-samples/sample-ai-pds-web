@@ -42,7 +42,17 @@ class FakeMcp:
         self.scope_missing: set[str] = set()
         self.pages = {"101": {"title": "Login flow", "body": "Users sign in with SSO.", "version": 3}}
         self.issues = {"ABC-1": {"summary": "Lock out after 5 tries", "description": "Lock for 15 minutes.",
-                                 "status": "To Do", "updated": "2026-12-01T00:00:00Z"}}
+                                 "status": "To Do", "updated": "2026-12-01T00:00:00Z",
+                                 "customfield_10010": {"type": "doc", "content": [
+                                     {"type": "paragraph", "content": [{"type": "text", "text": "Given 5 failures"}]},
+                                     {"type": "paragraph", "content": [{"type": "text", "text": "Then lock"}]}]},
+                                 "customfield_10016": 3}}
+        self.children = {"ABC-1": [{"key": "ABC-2", "fields": {
+            "summary": "Show the lock message", "status": {"name": "Done"},
+            "description": "Tell the user when they can retry.", "customfield_10016": 1}}]}
+        self.comments = {"ABC-1": [{"created": "2026-12-02T09:00:00Z", "author": {"displayName": "Someone"},
+                                    "body": "Security asked for 15 minutes."}]}
+        self.comments_fail = False
 
     def _reply(self, rid, result):
         body = json.dumps({"jsonrpc": "2.0", "id": rid, "result": result})
@@ -78,15 +88,25 @@ class FakeMcp:
             assert args["detail"] == "full"
             return self._tool(msg["id"], {"data": {"title": page["title"], "body": {"value": page["body"]},
                                                    "metadata": {"version": {"number": page["version"]}}}})
+        if name == "listJiraIssueComments":
+            if self.comments_fail:
+                return self._tool(msg["id"], {"error": True, "message": "bad argument"}, error=True)
+            return self._tool(msg["id"], {"data": {"comments": self.comments.get(args["issueIdOrKey"], [])}})
+        if name == "searchJiraIssuesUsingJql" and args["jql"].startswith("parent = "):
+            parent = args["jql"].split()[2]
+            return self._tool(msg["id"], {"data": {"isLast": True, "issues": self.children.get(parent, [])}})
         if name == "searchJiraIssuesUsingJql":
             return self._tool(msg["id"], {"data": {"issues": [
                 {"key": k, "fields": {"summary": i["summary"], "status": {"name": i["status"]}}}
                 for k, i in self.issues.items()]}})
         if name == "getJiraIssue":
             i = self.issues[args["issueIdOrKey"]]
-            return self._tool(msg["id"], {"data": {"key": args["issueIdOrKey"], "fields": {
-                "summary": i["summary"], "description": i["description"], "status": {"name": i["status"]},
-                "priority": {"name": "High"}, "labels": ["auth"], "updated": i["updated"]}}})
+            fields = {"summary": i["summary"], "description": i["description"], "status": {"name": i["status"]},
+                      "priority": {"name": "High"}, "labels": ["auth"], "updated": i["updated"]}
+            for fid in args.get("fields") or []:
+                if fid.startswith("customfield_") and fid in i:
+                    fields[fid] = i[fid]
+            return self._tool(msg["id"], {"data": {"key": args["issueIdOrKey"], "fields": fields}})
         raise AssertionError(f"unexpected tool {name}")
 
 
@@ -162,9 +182,13 @@ def env(monkeypatch):
     app_module.app.dependency_overrides.clear()
 
 
-def _import(env, kind, ids):
+def _import(env, kind, ids, **extra):
     return env["client"].post("/projects/mcp-p1/mcp/import", json={
-        "server_id": env["server"].id, "kind": kind, "site_id": "site-1", "ids": ids})
+        "server_id": env["server"].id, "kind": kind, "site_id": "site-1", "ids": ids, **extra})
+
+
+def _text(result):
+    return run(app_module.registry.get("mcp-p1").runner.read_file(result["path"]))
 
 
 def test_sites_and_search(env):
@@ -325,3 +349,59 @@ def test_an_oversized_reply_is_cut_off():
     with pytest.raises(McpError) as exc:
         run(go())
     assert exc.value.code == "mcp_unreachable"
+
+
+# ---- Jira: comments, custom fields, epics ----
+
+def _set_fields(env, fields, tools=None):
+    from aipds.mcp.registry import JiraField
+    run(env["reg"].update(env["server"].id, ServerInput(
+        name="A", kind="atlassian", url=MCP_URL, tools=tools or ALL_TOOLS,
+        jira_fields=[JiraField(id=i, label=l) for i, l in fields])))
+
+
+def test_comments_come_with_their_dates_but_not_their_authors(env):
+    text = _text(_import(env, "jira", ["ABC-1"]).json()["results"][0])
+    assert "## Comments" in text and "### 2026-12-02" in text and "Security asked for 15 minutes." in text
+    assert "Someone" not in text
+
+
+def test_comments_are_left_out_when_the_admin_turned_the_tool_off(env):
+    _set_fields(env, [], tools=[t for t in ALL_TOOLS if t != "listJiraIssueComments"])
+    text = _text(_import(env, "jira", ["ABC-1"]).json()["results"][0])
+    assert "## Comments" not in text
+    assert not any(n == "listJiraIssueComments" for n, _ in env["fake"].calls)
+
+
+def test_a_comment_failure_does_not_fail_the_issue(env):
+    """The comment tool's full schema is not published; a refusal must not cost the import."""
+    env["fake"].comments_fail = True
+    [result] = _import(env, "jira", ["ABC-1"]).json()["results"]
+    assert result["ok"] is True
+    assert "_(The comments could not be read.)_" in _text(result)
+
+
+def test_custom_fields_are_requested_and_written_under_their_labels(env):
+    _set_fields(env, [("customfield_10010", "Acceptance criteria"), ("customfield_10016", "Story points")])
+    text = _text(_import(env, "jira", ["ABC-1"]).json()["results"][0])
+    args = next(a for n, a in env["fake"].calls if n == "getJiraIssue")
+    assert "customfield_10010" in args["fields"] and "summary" in args["fields"] and args["fieldsByKeys"] is True
+    assert "## Fields" in text
+    assert "**Acceptance criteria**\n\nGiven 5 failures\nThen lock" in text
+    assert "- **Story points**: 3" in text
+
+
+def test_an_epic_carries_its_child_issues(env):
+    _set_fields(env, [("customfield_10016", "Story points")])
+    text = _text(_import(env, "jira", ["ABC-1"], include_children=True).json()["results"][0])
+    assert "## Child issues" in text
+    assert "### ABC-2 Show the lock message (Done)" in text
+    assert "Tell the user when they can retry." in text and "- **Story points**: 1" in text
+    jql = next(a for n, a in env["fake"].calls if n == "searchJiraIssuesUsingJql")
+    assert jql["jql"] == "parent = ABC-1 order by created asc" and "customfield_10016" in jql["fields"]
+
+
+def test_children_are_not_fetched_unless_asked(env):
+    text = _text(_import(env, "jira", ["ABC-1"]).json()["results"][0])
+    assert "## Child issues" not in text
+    assert not any(n == "searchJiraIssuesUsingJql" for n, _ in env["fake"].calls)

@@ -191,6 +191,12 @@ An imported document is **a copy of its content as it is now (a snapshot)**. It 
 version (for Jira, the last update time), so the AI can cite it. Later changes at the source are not followed —
 import it again when you need them. Importing an unchanged document again reuses the earlier copy.
 
+A Jira issue carries its summary, description, status, priority and labels, plus its **comments** (date and text)
+when your administrator turned them on, and the **custom fields** your administrator picked (acceptance criteria,
+story points and so on). People's names — assignee, reporter, comment authors — are left out. When you pick an
+epic, **include its child issues** puts the child issues (up to 50) with their status, description and fields
+inside the epic's document.
+
 You connect with your own account, so you can import **only what that account can read**. Imported documents go
 into the project export and the handoff package just like attached files — pick only what you need from
 confidential spaces. **Disconnect** in the import dialog ends the connection at any time. The shared viewer

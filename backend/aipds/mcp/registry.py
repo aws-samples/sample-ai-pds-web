@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -24,6 +25,9 @@ _log = logging.getLogger(__name__)
 SERVERS_KEY = "mcp/servers.json"
 MAX_NAME = 60
 MAX_SERVERS = 20
+#: Jira custom fields an admin may add to imports (acceptance criteria, story points, ...).
+MAX_JIRA_FIELDS = 10
+_JIRA_FIELD_ID = re.compile(r"^customfield_\d{1,10}$")
 
 
 class RegistryError(Exception):
@@ -42,6 +46,16 @@ class OAuthClient:
 
 
 @dataclass
+class JiraField:
+    """A Jira custom field to include in imported issues, under the label the admin chose.
+
+    Field ids are per Jira site (customfield_10010 is "Acceptance criteria" in one and something
+    else in another), so the admin names the ones their teams use."""
+    id: str
+    label: str
+
+
+@dataclass
 class McpServer:
     id: str
     name: str
@@ -53,6 +67,7 @@ class McpServer:
     created_by: str
     updated_at: str
     client: OAuthClient | None = None
+    jira_fields: list[JiraField] = field(default_factory=list)
 
     def scopes(self) -> list[str]:
         adapter = adapter_for(self.kind)
@@ -69,6 +84,7 @@ class ServerInput:
     kind: str
     url: str
     tools: list[str] = field(default_factory=list)
+    jira_fields: list[JiraField] = field(default_factory=list)
 
 
 def _now() -> str:
@@ -82,7 +98,8 @@ def _from_dict(d: dict) -> McpServer:
         tools=list(d.get("tools") or []), enabled=bool(d.get("enabled")),
         created_at=d.get("created_at", ""), created_by=d.get("created_by", ""),
         updated_at=d.get("updated_at", ""),
-        client=OAuthClient(**client) if client else None)
+        client=OAuthClient(**client) if client else None,
+        jira_fields=[JiraField(**f) for f in d.get("jira_fields") or []])
 
 
 class McpRegistry:
@@ -133,7 +150,19 @@ class McpRegistry:
         tools = [t.name for t in adapter.tools if t.name in set(data.tools)]
         if not tools:
             raise RegistryError("invalid", "turn on at least one tool")
-        return ServerInput(name=name, kind=data.kind, url=url, tools=tools)
+        fields: list[JiraField] = []
+        for f in data.jira_fields:
+            fid, label = (f.id or "").strip(), (f.label or "").strip()
+            if not _JIRA_FIELD_ID.match(fid):
+                raise RegistryError("invalid", f"a Jira field id looks like customfield_10010 (got {fid!r})")
+            if not label or len(label) > MAX_NAME:
+                raise RegistryError("invalid", f"the label of {fid} must be 1-{MAX_NAME} characters")
+            if any(x.id == fid for x in fields):
+                raise RegistryError("invalid", f"{fid} is listed twice")
+            fields.append(JiraField(id=fid, label=label))
+        if len(fields) > MAX_JIRA_FIELDS:
+            raise RegistryError("invalid", f"at most {MAX_JIRA_FIELDS} Jira fields can be added")
+        return ServerInput(name=name, kind=data.kind, url=url, tools=tools, jira_fields=fields)
 
     async def create(self, data: ServerInput, *, by: str) -> McpServer:
         clean = self._validated(data)
@@ -144,7 +173,8 @@ class McpRegistry:
         # New servers start off: an admin turns one on after checking it, not by saving it.
         server = McpServer(id=uuid.uuid4().hex[:12], name=clean.name, kind=clean.kind,
                            url=clean.url, tools=clean.tools, enabled=False,
-                           created_at=now, created_by=by, updated_at=now)
+                           created_at=now, created_by=by, updated_at=now,
+                           jira_fields=clean.jira_fields)
         await self._save([*servers, server])
         return server
 
@@ -163,6 +193,7 @@ class McpRegistry:
             # for anyway (oauth.usable_record).
             server.client = None
         server.name, server.url, server.tools = clean.name, clean.url, clean.tools
+        server.jira_fields = clean.jira_fields
         server.updated_at = _now()
         await self._save(servers)
         return server

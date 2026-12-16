@@ -40,6 +40,8 @@ class ImportBody(BaseModel):
     #: A page id or an issue key; anything longer is not one, and the id reaches the log.
     ids: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]] = Field(
         min_length=1, max_length=MAX_ITEMS)
+    #: Jira only: fold each picked epic's child issues into its snapshot.
+    include_children: bool = False
 
 
 @router.post("/projects/{pid}/mcp/import")
@@ -50,13 +52,17 @@ async def import_documents(pid: str, body: ImportBody, me: Principal = Depends(r
     if body.kind not in server.capabilities():
         raise HTTPException(status_code=400, detail=ec.MCP_KIND_NOT_ENABLED)
     ws = await ensure_workspace(pid)
+    jira = atlassian.JiraOptions(
+        fields=tuple((f.id, f.label) for f in server.jira_fields),
+        comments="listJiraIssueComments" in server.tools,
+        children=body.include_children)
 
     async def work(session):
         site = await site_of(session, body.site_id)
         results = []
         for item_id in dict.fromkeys(i.strip() for i in body.ids):
             try:
-                snap = await atlassian.fetch(session, body.kind, site, item_id)
+                snap = await atlassian.fetch(session, body.kind, site, item_id, jira)
             except McpError as exc:
                 if exc.code in ("mcp_scope_missing", "mcp_unauthorized"):
                     raise
