@@ -14,6 +14,8 @@ import { WelcomeCard } from "@/components/workspace/WelcomeCard";
 import { WorkContextModal } from "@/components/workspace/WorkContextModal";
 import { AttachmentChips } from "@/components/workspace/AttachmentChips";
 import { AttachFilesModal } from "@/components/workspace/AttachFilesModal";
+import { ImportDocumentsModal, MCP_IMPORT_QUERY } from "@/components/workspace/ImportDocumentsModal";
+import { listMcpServers, type McpImportResult } from "@/lib/api/mcp";
 import { QuestionForm } from "@/components/questions/QuestionForm";
 import { HandoffReadyBanner } from "@/components/handoff/HandoffReadyBanner";
 import { getState, uploadFile } from "@/lib/api/client";
@@ -140,6 +142,24 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
   // Informational, not an error: a repeated upload reused the earlier copy.
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
+  // MCP document import (components/workspace/ImportDocumentsModal.tsx). The entry point shows only
+  // when an admin turned a server on, so deployments without one see the attach modal unchanged.
+  const [importOpen, setImportOpen] = useState(false);
+  const [mcpOffered, setMcpOffered] = useState(false);
+  useEffect(() => {
+    if (readOnly) return;
+    listMcpServers().then((l) => setMcpOffered(l.servers.length > 0)).catch(() => setMcpOffered(false));
+  }, [readOnly]);
+  // Back from the consent screen (?mcpImport=1, set by the modal): reopen it, then clean the URL the
+  // same way ?draft= is cleaned below.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get(MCP_IMPORT_QUERY)) {
+      setImportOpen(true);
+      window.history.replaceState(null, "", `/projects/${projectId}/workspace`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const closeImport = useCallback(() => setImportOpen(false), []);
   // Work context (lib/api/workContext.ts) — optional input for the solution-form decision.
   const [workContextOpen, setWorkContextOpen] = useState(false);
   const closeWorkContext = useCallback(() => setWorkContextOpen(false), []);
@@ -229,6 +249,17 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
   }
 
   const closeAttach = useCallback(() => setAttachOpen(false), []);
+
+  // Imported documents become chips exactly like uploads: the backend stored them as uploads.
+  const attachImported = useCallback((results: McpImportResult[]) => {
+    setAttachments((prev) => {
+      const next = [...prev];
+      for (const r of results) {
+        if (r.path && !next.some((a) => a.path === r.path)) next.push({ path: r.path, original: r.original ?? null });
+      }
+      return next;
+    });
+  }, []);
 
   function hasFiles(e: DragEvent) {
     return Array.from(e.dataTransfer.types).includes("Files");
@@ -482,7 +513,13 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
                           onCurrentDocChange={setCurrentDocPath} />
       </div>
 
-      {attachOpen && <AttachFilesModal onClose={closeAttach} onUpload={attach} />}
+      {attachOpen && (
+        <AttachFilesModal onClose={closeAttach} onUpload={attach}
+                          onOpenImport={mcpOffered ? () => { setAttachOpen(false); setImportOpen(true); } : undefined} />
+      )}
+      {importOpen && (
+        <ImportDocumentsModal projectId={projectId} onClose={closeImport} onImported={attachImported} />
+      )}
       {workContextOpen && (
         <WorkContextModal projectId={projectId} onClose={closeWorkContext} onAttach={attach}
                           readOnly={readOnly} />

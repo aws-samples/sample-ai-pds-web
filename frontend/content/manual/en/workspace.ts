@@ -173,6 +173,28 @@ Interview notes, requirement lists and market research go here, and the AI write
 While answering a question form, use **Attach files** in its submit bar. Files attached there go
 with the answers, so answering "I will attach the data" needs no separate chat message.`,
     },
+    { kind: "heading", id: "import-external", text: "Importing external documents (Jira, Confluence)" },
+    {
+      kind: "md",
+      md: `When your administrator has turned on an external document server, the attach dialog shows
+**Import from Jira or Confluence**. You pick Confluence pages and Jira issues directly instead of downloading and
+uploading files.
+
+1. The first time, press **Connect**, sign in with **your own account** and allow read access. When you come back,
+   the import dialog opens again.
+2. Pick a kind (Confluence pages, Jira issues) and search. An empty search lists recent documents; a page URL or an
+   issue key (\`ABC-123\`) finds just that document.
+3. Tick the documents you need (up to 10 at a time) and press **Import**; they are attached as chips.
+
+An imported document is **a copy of its content as it is now (a snapshot)**. It starts with its source, URL and
+version (for Jira, the last update time), so the AI can cite it. Later changes at the source are not followed —
+import it again when you need them. Importing an unchanged document again reuses the earlier copy.
+
+You connect with your own account, so you can import **only what that account can read**. Imported documents go
+into the project export and the handoff package just like attached files — pick only what you need from
+confidential spaces. **Disconnect** in the import dialog ends the connection at any time. The shared viewer
+account cannot connect.`,
+    },
     { kind: "heading", id: "work-context", text: "Work context (optional)" },
     {
       kind: "md",

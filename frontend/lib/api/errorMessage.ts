@@ -57,6 +57,19 @@ const KEY_BY_CODE: Record<string, keyof Dict> = {
   member_invalid: "err.memberInvalid",
   owner_not_assignable: "err.ownerNotAssignable",
   seed_admin_protected: "err.seedAdminProtected",
+  mcp_server_unavailable: "err.mcpServerUnavailable",
+  mcp_tokens_unavailable: "err.mcpTokensUnavailable",
+  mcp_not_connected: "err.mcpNotConnected",
+  mcp_state_invalid: "err.mcpStateInvalid",
+  mcp_discovery_failed: "err.mcpDiscoveryFailed",
+  mcp_registration_unsupported: "err.mcpRegistrationUnsupported",
+  mcp_registration_failed: "err.mcpRegistrationFailed",
+  mcp_token_failed: "err.mcpTokenFailed",
+  mcp_scope_missing: "err.mcpScopeMissing",
+  mcp_call_failed: "err.mcpCallFailed",
+  mcp_site_unknown: "err.mcpSiteUnknown",
+  mcp_kind_not_enabled: "err.mcpKindNotEnabled",
+  mcp_item_invalid: "err.mcpItemInvalid",
 };
 
 /** For a known code, the same translation as `errorMessage`; otherwise `fallback`.

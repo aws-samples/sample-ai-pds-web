@@ -18,8 +18,10 @@ type Row = { id: number; name: string; problem: UploadProblem | null; done: bool
  *
  * The look and the closing rules (backdrop click, Escape) follow ImportProjectButton's modal.
  */
-export function AttachFilesModal({ onClose, onUpload, rules = WORKSPACE_UPLOAD_RULES }: {
+export function AttachFilesModal({ onClose, onUpload, onOpenImport, rules = WORKSPACE_UPLOAD_RULES }: {
   onClose: () => void;
+  /** Present when an MCP server is on: opens the Jira/Confluence import instead of picking files. */
+  onOpenImport?: () => void;
   /** What this entry point accepts and how it is explained — the build chat takes only images
    *  and Markdown (lib/uploads.ts BUILD_ATTACH_RULES). */
   rules?: UploadRules;
@@ -151,7 +153,16 @@ export function AttachFilesModal({ onClose, onUpload, rules = WORKSPACE_UPLOAD_R
           </ul>
         )}
 
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex items-center justify-between gap-2">
+          {onOpenImport ? (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              {t("mcp.importOpen")}
+            </button>
+          ) : <span />}
           <button
             type="button"
             onClick={onClose}

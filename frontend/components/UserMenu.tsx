@@ -119,6 +119,12 @@ export function UserMenu() {
                 {t("user.manageDesign")}
               </Link>
               <Link
+                href="/admin/mcp"
+                className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-50"
+              >
+                {t("user.manageMcp")}
+              </Link>
+              <Link
                 href="/admin/usage"
                 className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-50"
               >
