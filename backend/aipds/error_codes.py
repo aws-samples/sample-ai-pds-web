@@ -132,3 +132,16 @@ OWNER_NOT_ASSIGNABLE = "owner_not_assignable"
 # The seed admin is the attribution target, so it cannot be deleted or demoted
 # (project_access.SEED_ADMIN).
 SEED_ADMIN_PROTECTED = "seed_admin_protected"
+
+# MCP document import (routes/mcp.py, aipds/mcp/)
+# The server does not exist or an admin turned it off.
+MCP_SERVER_UNAVAILABLE = "mcp_server_unavailable"
+# The deployment cannot store tokens (no bucket or no AIPDS_MCP_KMS_KEY_ID).
+MCP_TOKENS_UNAVAILABLE = "mcp_tokens_unavailable"
+# Raised by aipds/mcp/oauth.py as OAuthError codes.
+MCP_NOT_CONNECTED = "mcp_not_connected"
+MCP_STATE_INVALID = "mcp_state_invalid"
+MCP_DISCOVERY_FAILED = "mcp_discovery_failed"
+MCP_REGISTRATION_UNSUPPORTED = "mcp_registration_unsupported"
+MCP_REGISTRATION_FAILED = "mcp_registration_failed"
+MCP_TOKEN_FAILED = "mcp_token_failed"  # nosec B105 - an error code name, not a secret

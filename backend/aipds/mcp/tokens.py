@@ -35,6 +35,10 @@ class TokenRecord:
     expires_at: float
     scope: str
     connected_at: str
+    #: The client and token endpoint the tokens were issued through. Refresh uses these, not
+    #: the server record: re-registration or a moved endpoint must not strand a live token.
+    client_id: str = ""
+    token_endpoint: str = ""
 
 
 class Cipher(Protocol):

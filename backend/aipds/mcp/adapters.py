@@ -35,6 +35,8 @@ class Adapter:
     default_url: str
     base_scopes: tuple[str, ...]
     tools: tuple[AdapterTool, ...] = field(default_factory=tuple)
+    #: Extra authorize-request parameters the server's authorization server expects.
+    authorize_params: dict[str, str] = field(default_factory=dict)
 
     def tool(self, name: str) -> AdapterTool | None:
         return next((t for t in self.tools if t.name == name), None)
@@ -76,6 +78,8 @@ ATLASSIAN = Adapter(
         AdapterTool("searchJiraIssuesUsingJql", ("search:jira:agent-interface",), "jira"),
         AdapterTool("getJiraIssue", ("read:jira:agent-interface",), "jira"),
     ),
+    # Atlassian's authorization server issues tokens for api.atlassian.com only when asked.
+    authorize_params={"audience": "api.atlassian.com"},
 )
 
 ADAPTERS: dict[str, Adapter] = {ATLASSIAN.kind: ATLASSIAN}

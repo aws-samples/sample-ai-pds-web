@@ -199,6 +199,25 @@ def mcp_token_store():
     return TokenStore(design_root_s3_factory(), KmsCipher(key_id, kms_client(region)))
 
 
+_mcp_oauth = None
+
+
+def mcp_oauth():
+    """The OAuthManager, one per process: pending authorizations live in it between the connect
+    request and the callback (monkeypatchable in tests).
+
+    `AIPDS_APP_ORIGIN` is the app's public origin; the OAuth redirect URI is built on it and
+    registered with each MCP server. It must be the origin users' browsers use (CloudFront), not
+    the backend's.
+    """
+    global _mcp_oauth
+    if _mcp_oauth is None:
+        from aipds.mcp.oauth import OAuthManager
+        _mcp_oauth = OAuthManager(mcp_registry(), mcp_token_store(),
+                                  app_origin=os.environ.get("AIPDS_APP_ORIGIN", "http://localhost:3000"))
+    return _mcp_oauth
+
+
 @functools.lru_cache(maxsize=None)
 def kms_client(region: str):
     return boto3.client("kms", region_name=region)
@@ -981,6 +1000,8 @@ app.include_router(models_routes.admin_router, dependencies=_AUTH)
 from aipds.routes import design as design_routes  # noqa: E402
 app.include_router(design_routes.admin_router, dependencies=_AUTH)
 
+from aipds.routes import mcp as mcp_routes  # noqa: E402
+app.include_router(mcp_routes.router, dependencies=_AUTH)
 from aipds.routes import mcp_admin as mcp_admin_routes  # noqa: E402
 app.include_router(mcp_admin_routes.admin_router, dependencies=_AUTH)
 
