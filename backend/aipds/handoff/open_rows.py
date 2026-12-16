@@ -1,4 +1,4 @@
-# backend/aipds/handoff/open_rows.py — vision.md's Open Questions table, collected and checked by code.
+# backend/aipds/handoff/open_rows.py — vision.md's question table, collected and checked by code.
 #
 # **Why it exists.** When the model wrote the table itself it searched the whole material for "what nobody decided yet". That search
 # has no edge, so it kept finding more — observed (ws-o): three generations from the same originals gave 21, 16 and 13 rows, 7 of
@@ -8,9 +8,17 @@
 # **Collect, then classify.** Code collects candidates from the places that say on their own that something is open: the spec of
 # record's open-questions section, the handoff tab's "unknown" and "being checked" answers, topics with no material, a spec that
 # lags its change history, and the previous version's quote-backed rows whose quote is still there. The model classifies each one
-# (who answers, when, how to build meanwhile) or closes it with a reason code checks. It may add a row only by quoting, verbatim,
+# (what it blocks, how its answer comes, what to build meanwhile, what a different answer would cost) or closes it with a reason
+# code checks. It may add a row only by quoting, verbatim,
 # the passage that raises it; code checks that the quote is in that file. Code then renders the table — a candidate the model skips
 # becomes a conservative row instead of vanishing, and no row appears without grounds.
+#
+# **What it blocks, not when.** vision.md specifies one build — the first, or a technical check before it — and the rest of the
+# release goes to increments (package `INCREMENTS`). A question is asked before the build it blocks, so "before build" is relative to
+# that build: observed (three workshop cases written in this shape), what a run had to ask before its first build fell from seven
+# to one, and what was left was mostly facts to obtain (an external check, data to receive) — prerequisites the PM gets before
+# AI-DLC starts, not questions AI-DLC can ask. So the row says how its answer comes as well, and the old who/when cells are
+# derived from the two for the screens and checks that read them.
 #
 # **Carry-over by key, not by the model.** Each row has a stable key. The next version reuses a row's wording by key, so the handoff
 # tab's answers (keyed by sentence) stay attached, and re-offers a quote-backed row only while its quote is still in the material.
@@ -60,8 +68,8 @@ class Candidate(BaseModel):
     source: str
     #: Fixed wording: a handoff answer's question, or the previous version's wording of this key.
     question: str = ""
-    #: Fixed "until answered" — who a question is being checked with.
-    until: str = ""
+    #: Who a question is being checked with (a handoff answer), kept as is.
+    checking: str = ""
     #: Quote-backed rows: the evidence and the file (citation form) it is in.
     quote: str = ""
     file: str = ""
@@ -71,12 +79,31 @@ class Row(BaseModel):
     id: str
     key: str
     question: str
+    #: Derived from `how` and `blocks` (`derive`) — what the handoff tab and the carry-over read.
     who: str
     when: str
+    #: What to build meanwhile — a default kept as a setting — or "—" for none.
     until: str
     source: str
     quote: str = ""
     file: str = ""
+    #: What the question blocks: this build, the decision to start the next, an increment ("<label>: <name>"), the release,
+    #: the next release, or nothing. Empty in a record from before this column.
+    blocks: str = ""
+    #: How the answer comes: a PM decision, an external check, a development finding, a measurement, data to receive, or an
+    #: organizational decision — or a combination ("측정 → PM 결정").
+    how: str = ""
+    #: What an answer other than the default would cost: redesign, a smaller feature, little, or not applicable.
+    impact: str = ""
+    #: Who it is being checked with, from the handoff tab.
+    checking: str = ""
+
+
+class Increment(BaseModel):
+    """One later build in the plan the vision reply gives. Its name is what the question table's increment cells and
+    increments.md's headings use."""
+    name: str
+    holds: str = ""
 
 
 class Closed(BaseModel):
@@ -90,6 +117,8 @@ class Closed(BaseModel):
 class Record(BaseModel):
     rows: list[Row] = []
     closed: list[Closed] = []
+    #: The increments after this build, in the order the model proposed (`plan` in the reply).
+    plan: list[Increment] = []
     #: Additions the model offered without a quote the material holds. Kept for the log; never shown as rows.
     rejected: list[str] = []
 
@@ -182,7 +211,7 @@ def collect(readiness: Readiness, record: supplement_mod.Supplement, material: M
             declared.append(Candidate(
                 key="handoff:" + key, kind="handoff", text=a.question, question=a.question,
                 source=ledger_handoff,
-                until="" if a.unknown else f"{lab['checking']}: {a.pending_with}"))
+                checking="" if a.unknown else f"{lab['checking']}: {a.pending_with}"))
     closed: list[Closed] = []
     known = {cite(p): _norm(t) for p, t in material.items()}
     for row in (previous.rows if previous else []):
@@ -198,12 +227,12 @@ def collect(readiness: Readiness, record: supplement_mod.Supplement, material: M
     for c in candidates:
         if not c.question and c.key in wording:
             c.question = wording[c.key]
-    # A question the PM marked unknown or being checked is the same row as the candidate it came from: merge, keeping its until.
+    # A question the PM marked unknown or being checked is the same row as the candidate it came from: merge, keeping who checks.
     by_question = {supplement_mod.open_key(c.question): c for c in candidates if c.question}
     for d in declared:
         same = by_question.get(supplement_mod.open_key(d.question))
         if same is not None:
-            same.until = d.until or same.until
+            same.checking = d.checking or same.checking
         else:
             candidates.append(d)
     # Answered on the handoff tab: closed here, not by the model. The answer goes into the body through the PM's answers.
@@ -224,8 +253,8 @@ def prompt_block(candidates: Sequence[Candidate]) -> str:
         parts = [f"C{i} ({c.kind})", f"source: {c.source}", f"says: {c.text}"]
         if c.question:
             parts.append(f"wording (keep it): {c.question}")
-        if c.until:
-            parts.append(f"until answered (keep it): {c.until}")
+        if c.checking:
+            parts.append(f"being checked (keep it): {c.checking}")
         lines.append(" | ".join(parts))
     return "\n".join(lines) if lines else "(none)"
 
@@ -252,12 +281,13 @@ def split_reply(text: str) -> tuple[dict, str]:
 
 
 def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Closed],
-            material: Mapping[str, str], ledger: str, lab: Mapping[str, str]) -> Record:
+            material: Mapping[str, str], ledger: str, lab: Mapping) -> Record:
     """Checks the model's classification and builds the table's rows. Nothing the model says is taken without its grounds:
     a candidate it does not place stays as a conservative row, a closing reason that does not hold reopens it, and an addition whose
     quote is not in the named file is dropped."""
     texts = {cite(p): _norm(t) for p, t in material.items()}
     known = set(texts)
+    plan = parse_plan(reply)
     by_cid = {f"C{i}": c for i, c in enumerate(candidates, start=1)}
     rows: list[Row] = []
     out_closed = list(closed)
@@ -274,17 +304,16 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
     for q in _items(reply, "questions"):
         cid = str(q.get("from") or "").strip()
         question = _one_line(q.get("question"))[:_MAX_QUESTION_CHARS]
-        who, when, until = _classify(q, lab)
+        cells = classify(q, lab, plan)
         rid = str(q.get("id") or "").strip()
         if cid:
             c = by_cid.get(cid)
             if c is None or cid in placed:
                 continue
             placed.add(cid)
-            until = c.until or until
             source = _one_line(q.get("source"))
             add(Row(id=rid, key=c.key, question=c.question or question or c.text[:_MAX_QUESTION_CHARS],
-                    who=who, when=when, until=until,
+                    **cells, checking=c.checking,
                     source=source if source and grounded(source, known) else c.source,
                     quote=c.quote, file=c.file))
             continue
@@ -300,7 +329,7 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
         if key in seen_keys:
             continue
         source = _one_line(q.get("source"))
-        add(Row(id=rid, key=key, question=question, who=who, when=when, until=until,
+        add(Row(id=rid, key=key, question=question, **cells,
                 source=source if source and grounded(source, known) and source.startswith(file) else file,
                 quote=quote, file=file))
 
@@ -323,10 +352,12 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
     for cid, c in by_cid.items():
         if cid in placed:
             continue
-        # Not placed, or closed without grounds: a conservative row. Whoever reads it can still answer it.
+        # Not placed, or closed without grounds: a conservative row — it blocks this build and has no default. Whoever reads it
+        # can still answer it.
+        how = lab["how"]["external"] if c.checking else lab["how"]["pm"]
         add(Row(id="", key=c.key, question=(c.question or c.text)[:_MAX_QUESTION_CHARS],
-                who=lab["external"] if c.until else lab["pm"], when=lab["before"],
-                until=c.until or "—", source=c.source, quote=c.quote, file=c.file))
+                **derive(lab["blocks"]["this"], how, "—", lab["impact"]["na"], lab),
+                checking=c.checking, source=c.source, quote=c.quote, file=c.file))
 
     number = 0
     for row in rows:
@@ -339,7 +370,7 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
                 break
         taken_ids.add(candidate_id)
         row.id = candidate_id
-    return Record(rows=rows, closed=out_closed, rejected=rejected)
+    return Record(rows=rows, closed=out_closed, rejected=rejected, plan=plan)
 
 
 def _items(reply: Mapping, name: str) -> list[dict]:
@@ -351,19 +382,87 @@ def _one_line(value) -> str:
     return " ".join(str(value or "").split())
 
 
-def _classify(q: Mapping, lab: Mapping[str, str]) -> tuple[str, str, str]:
-    """Who answers, when, until — each held to its allowed values. Unknown values fall to the conservative side: the PM, before
-    build. A during-build row with no way to build meanwhile is before build — the table's own rule."""
-    who_given = _one_line(q.get("who")).strip("* ")
-    who = next((v for v in (lab["external"], lab["dev"], lab["pm"]) if who_given.lower() == v.lower()), lab["pm"])
-    when_given = _one_line(q.get("when")).strip("* ")
-    when = lab["during"] if when_given.lower() == lab["during"].lower() else lab["before"]
+#: Upper bound on increments in a plan, and on a name's length. A plan longer than this is a feature list, not a build order.
+MAX_INCREMENTS = 12
+_MAX_NAME_CHARS = 60
+
+
+def parse_plan(reply: Mapping) -> list[Increment]:
+    """The increments the reply proposes, in order, names unique and one line each."""
+    out: list[Increment] = []
+    seen: set[str] = set()
+    for item in _items(reply, "plan")[:MAX_INCREMENTS]:
+        name = _one_line(item.get("name")).strip("*` ")[:_MAX_NAME_CHARS]
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(Increment(name=name, holds=_one_line(item.get("holds"))[:300]))
+    return out
+
+
+def increment_cell(name: str, lab: Mapping) -> str:
+    return f"{lab['blocks']['increment']}: {name}"
+
+
+def increment_of(cell: str, lab: Mapping) -> str | None:
+    """The increment a "blocks" cell names, or None if it names none."""
+    label = lab["blocks"]["increment"]
+    text = cell.strip("* ")
+    for sep in (":", "："):
+        head, found, name = text.partition(sep)
+        if found and head.strip().lower() == label.lower() and name.strip():
+            return name.strip()
+    return None
+
+
+def _blocks(given: str, lab: Mapping, plan: Sequence[Increment]) -> str:
+    """The "blocks" cell held to its values. An increment the plan does not name, or an unknown value, falls to the
+    conservative side: this build."""
+    text = given.strip("* ")
+    for value in lab["blocks"].values():
+        if value != lab["blocks"]["increment"] and text.lower() == value.lower():
+            return value
+    name = increment_of(text, lab)
+    known = {i.name.lower(): i.name for i in plan}
+    if name and name.lower() in known:
+        return increment_cell(known[name.lower()], lab)
+    return lab["blocks"]["this"]
+
+
+def _how(given: str, lab: Mapping) -> str:
+    """The "how" cell: one value, or values joined by an arrow ("측정 → PM 결정"). Anything else is a PM decision."""
+    values = list(lab["how"].values())
+    parts = [p.strip("* ") for p in re.split(r"\s*(?:→|->)\s*", given) if p.strip("* ")]
+    held = [next((v for v in values if p.lower() == v.lower() or p.lower().startswith(v.lower() + " ")), "")
+            for p in parts]
+    if held and all(held):
+        return " → ".join(dict.fromkeys(held))
+    return lab["how"]["pm"]
+
+
+def derive(blocks: str, how: str, until: str, impact: str, lab: Mapping) -> dict[str, str]:
+    """A row's cells with who and when worked out from them. Who: the last step of "how" — a fact to obtain (external, data,
+    organization) is the PM's external check, a finding is development's, the rest the PM's. When: before build only for what
+    blocks this build with nothing to build meanwhile."""
+    last = how.split("→")[-1].strip()
+    h = lab["how"]
+    who = (lab["external"] if last in (h["external"], h["data"], h["org"])
+           else lab["dev"] if last == h["dev"] else lab["pm"])
+    before = blocks == lab["blocks"]["this"] and until == "—"
+    return {"blocks": blocks, "how": how, "until": until, "impact": impact, "who": who,
+            "when": lab["before"] if before else lab["during"]}
+
+
+def classify(q: Mapping, lab: Mapping, plan: Sequence[Increment] = ()) -> dict[str, str]:
+    """A question's cells, each held to its allowed values. Unknown values fall to the conservative side: it blocks this
+    build, the PM decides, nothing to build meanwhile."""
+    blocks = _blocks(_one_line(q.get("blocks")), lab, plan)
+    how = _how(_one_line(q.get("how")), lab)
     until = _one_line(q.get("until"))
-    if when == lab["during"] and until in ("", "—", "-"):
-        when = lab["before"]
-    if when == lab["before"]:
+    if until.strip("* ").lower() in ("", "—", "-", "–", "n/a", lab["none"].lower()):
         until = "—"
-    return who, when, until
+    impact_given = _one_line(q.get("impact")).strip("* ")
+    impact = next((v for v in lab["impact"].values() if impact_given.lower() == v.lower()), lab["impact"]["na"])
+    return derive(blocks, how, until, impact, lab)
 
 
 _QUESTION_FILE = re.compile(r"[\w./-]+-questions(?:-\d+)?\.md")
@@ -390,11 +489,13 @@ def _settles(by: str, known: set[str], ledger: str) -> bool:
 
 # ---- Rendering ----
 
-def render(record: Record, lab: Mapping[str, str]) -> str:
+def render(record: Record, lab: Mapping) -> str:
     columns = lab["open_columns"]
     head = "| " + " | ".join(columns) + " |\n|" + "---|" * len(columns)
     body = "\n".join("| " + " | ".join(_cell(c) for c in (
-        r.id, r.question, r.who, r.when, r.until or "—", r.source)) + " |" for r in record.rows)
+        r.id, r.question, r.blocks or lab["blocks"]["this"],
+        r.how + (f" ({r.checking})" if r.checking else ""), r.until or "—", r.impact or lab["impact"]["na"],
+        r.source)) + " |" for r in record.rows)
     return head + ("\n" + body if body else "")
 
 
@@ -402,11 +503,13 @@ def _cell(text: str) -> str:
     return " ".join(text.replace("|", "\\|").split())
 
 
-_OPEN_HEADING = re.compile(r"^(#{2,4})\s+Open Questions\b", re.IGNORECASE)
+#: The question section's heading: this layout's (`질문`, `Questions`) and the earlier layout's `Open Questions`.
+OPEN_HEADING = re.compile(r"^(#{2,4})\s+(?:Open Questions|Questions|질문)\s*$", re.IGNORECASE)
+_OPEN_HEADING = OPEN_HEADING
 
 
 def insert(doc: str, table: str) -> str:
-    """vision.md with its Open Questions section replaced by the table. Whatever the model wrote there goes — the table is code's."""
+    """vision.md with its question section replaced by the table. Whatever the model wrote there goes — the table is code's."""
     lines = doc.rstrip("\n").splitlines()
     for i, line in enumerate(lines):
         if found := _OPEN_HEADING.match(line):
@@ -415,4 +518,4 @@ def insert(doc: str, table: str) -> str:
                         if (h := _HEADING.match(lines[j])) and len(h.group(1)) <= level), len(lines))
             tail = ["", *lines[end:]] if end < len(lines) else []
             return "\n".join([*lines[:i + 1], "", table, *tail]) + "\n"
-    return "\n".join([*lines, "", "### Open Questions", "", table]) + "\n"
+    return "\n".join([*lines, "", "## Questions", "", table]) + "\n"

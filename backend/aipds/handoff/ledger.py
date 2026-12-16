@@ -45,6 +45,9 @@ _TEXT = {
         "handoff": "인계 시 보완(PM)", "handoff_title": "## 인계 시 보완(PM)",
         "handoff_columns": ("질문", "답", "답한 시각"),
         "unknown": "모름 (열린 결정으로 넘김)", "checking": "확인 중",
+        "gate": "인계 판단", "review": "증분 계획 확인",
+        "gates": {"proceed": "개발 착수", "anyway": "그래도 인계", "hold": "인계 보류(잠금)"},
+        "review_confirmed": "PM 확정", "review_open": "확정 전",
         "forms_title": "## 프로토타입 형태 (PM)",
         "variant_adopted": "채택", "variant_compared": "비교, 채택 안 함",
         "forms_columns": ("프로토타입", "형태", "기록처", "대상 AI 도구", "이유", "결정 시각"),
@@ -76,6 +79,9 @@ _TEXT = {
         "handoff": "Added at handoff (PM)", "handoff_title": "## Added at handoff (PM)",
         "handoff_columns": ("Question", "Answer", "Answered at"),
         "unknown": "Unknown (moved to open decisions)", "checking": "Being checked with",
+        "gate": "Handoff judgment", "review": "Increment plan review",
+        "gates": {"proceed": "Start development", "anyway": "Hand off anyway", "hold": "Hold (locked)"},
+        "review_confirmed": "PM confirmed", "review_open": "Not confirmed",
         "forms_title": "## Prototype form (PM)",
         "variant_adopted": "adopted", "variant_compared": "compared, not adopted",
         "forms_columns": ("Prototype", "Form", "System of record", "Target AI tools", "Reason",
@@ -267,6 +273,13 @@ def _handoff_rows(record: supplement_mod.Supplement, lab: dict) -> list[tuple[st
         else:
             text = f"{lab['checking']}: {a.pending_with}"
         rows.append((a.question, text, a.updated_at))
+    if record.gate is not None:
+        text = lab["gates"][record.gate.decision] + (f" — {record.gate.reason}" if record.gate.reason else "")
+        rows.append((lab["gate"], text, record.gate.updated_at))
+    if record.review is not None:
+        text = (lab["review_confirmed"] if record.review.confirmed else lab["review_open"]) + (
+            f" — {record.review.note}" if record.review.note else "")
+        rows.append((lab["review"], text, record.review.updated_at))
     return rows
 
 

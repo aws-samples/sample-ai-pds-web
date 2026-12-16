@@ -21,64 +21,106 @@ from fakes.in_memory_s3 import FakeS3Store
 from test_handoff_readiness import A1, B, D, QUESTIONS
 
 def _vision(open_table: str) -> str:
-    """A vision.md with every required section of the AI-DLC guide. Only the Open Questions table is
-    swapped in. Other sections have tables too — open decisions are only the table under Open Questions."""
-    return f"""# 샘플몰 안전ON — Vision
+    """A vision.md — the spec of this build — with every section build_prompt asks for. Only the question table is
+    swapped in. Other sections have tables too — the questions are only the table under the question heading."""
+    return f"""# 샘플몰 안전ON — 1차 빌드 명세
 
-## Executive Summary
+## 인계 상태
+- 빌드 종류: 1차 빌드. [discovery-document.md · Launch Plan]
+- 검증: 사내 동료가 역할을 대신했다. [validation-plan.md]
+
+## 요약
 지점 안전 서명을 전자로 바꾼다. [discovery-document.md · Press Release]
 
-## Business Context
-### Problem Statement
-종이 서명을 모으는 데 월 30~60시간이 든다. [decisions.md · use-case-intake/use-case-intake-questions.md Q2]
-### Target Users and Stakeholders
+## 배경
+- 종이 서명을 모으는 데 월 30~60시간이 든다. [decisions.md · use-case-intake/use-case-intake-questions.md Q2]
+모든 안전 서류가 전자로 남는다. [discovery-document.md · Positioning]
 | User Type | Description | Primary Need |
 |---|---|---|
 | 지점 담당자 | 21명 | 누락자 추적 [use-case-intake/use-cases.md · 대상] |
-### Success Metrics
-| Metric | Today | Target | How it is measured |
-|---|---|---|---|
-| 완료율 | 재료 없음 | 95% | 건별 집계 [decisions.md · use-case-intake/use-case-intake-questions.md Q1] |
 
-## Full Scope Vision
-### Product Vision Statement
-모든 안전 서류가 전자로 남는다. [discovery-document.md · Positioning]
+## 이번 빌드의 범위
+발송과 서명 수집이 끝까지 동작한다. [discovery-document.md · Launch Plan]
 
-## MVP Scope
-### Features In Scope
+## 요구사항
+### 지점 담당자
+1. 대상을 지정해 발송한다 [PM 결정]. [discovery-document.md · Launch Plan]
 | Feature | Description | Why it cannot wait |
 |---|---|---|
 | 발송 | 대상 지정 후 발송 | 첫 사용 장면 [discovery-document.md · Launch Plan] |
-### Features Out of Scope
-| Feature | Why it can wait | Target phase |
-|---|---|---|
-| HR 연동 | 파일 업로드로 시작 | 2단계 [discovery-document.md · Launch Plan] |
-### Assumptions and Accepted Limits
-- **Accepted limit**: 검증은 사내 동료가 역할을 대신했다. [validation-plan.md]
+| 완료율 목표 | 95% | [decisions.md · use-case-intake/use-case-intake-questions.md Q1] |
+- NFR: 새 요구사항 없음. [discovery-document.md · Launch Plan]
 
-## Risks and Dependencies
-### Key Risks
-| Risk | Likelihood | Impact | Mitigation |
+## 질문
+{open_table}
+## 쓰지 말 것
+- 없음. [discovery-document.md · Launch Plan]
+
+## 먼저 완성할 흐름
+1. 발송 → 서명. [discovery-document.md · Launch Plan]
+
+## 완료 기준
+1. 발송한 대상이 서명하면 완료로 바뀐다. [discovery-document.md · Launch Plan]
+
+## 이번 빌드에서 하지 않는 것
+- HR 연동 → 증분: HR 연동. [discovery-document.md · Launch Plan]
+
+## 위험과 가정
+| Risk or assumption | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | 법무 불인정 | Medium | High | 범위 재설계 [discovery-document.md · Build Decision] |
-### Open Questions
-{open_table}"""
+
+## 진행 조건
+- 이 문서의 값이 우선한다. [discovery-document.md · Launch Plan]
+"""
+
+
+#: An increments.md with every section build_increments_prompt asks for.
+_INC = """# 샘플몰 안전ON — 증분 목록
+
+## 출시 방식과 증분
+1차 빌드 뒤 증분을 모두 더한 다음 한 번에 출시한다. [discovery-document.md · Launch Plan]
+
+## 출시 판정 기준
+| Criterion | Target | Measurable from | Source |
+|---|---|---|---|
+| 완료율 | 95% | 1차 빌드 | [decisions.md · use-case-intake/use-case-intake-questions.md Q1] |
+
+## 순서
+| 순서 | 증분 | 담는 것 | 걸린 질문 | 시작 전 물을 질문 | 착수 전제 | 반복 | 확정 여부 |
+|---|---|---|---|---|---|---|---|
+| 1 | HR 연동 | 대상 자동 지정 | — | — | — | 아니오 | 제안 [discovery-document.md · Launch Plan] |
+
+## 증분: HR 연동
+### 목적과 순서 이유
+- 대상을 손으로 넣지 않는다. [discovery-document.md · Launch Plan]
+### 완료 기준
+1. HR 명단으로 대상이 채워진다. [discovery-document.md · Launch Plan]
+
+## 출시 준비
+- 법무 검토. [discovery-document.md · Build Decision]
+
+## 이후 방향
+- 모든 안전 서류가 전자로 남는다. [discovery-document.md · Positioning]
+"""
 
 
 #: An open decision that cites a source path from the included originals (B).
-_OPEN = _vision("""| ID | 질문 | 답할 사람 | 시점 | 답이 나올 때까지 | 근거 |
-|---|---|---|---|---|---|
-| O-01 | 상담 이력의 보존 기간은? | PM | 빌드 전 | — | use-case-intake/use-cases.md |
+_OPEN = _vision("""| ID | 질문 | 막는 것 | 답하는 방법 | 그동안 | 기본값과 다르면 | 근거 |
+|---|---|---|---|---|---|---|
+| O-01 | 상담 이력의 보존 기간은? | 이번 빌드 | PM 결정 | — | 재설계 | use-case-intake/use-cases.md |
 """)
 
 
 def _step_of(prompt: str) -> str:
-    if "whose numbers do not all appear in vision.md" in prompt:
+    if "whose numbers do not all appear in" in prompt:
         return "fill"
     if "Rewrite only those lines" in prompt:
         return "rewrite"
     if "Write the options" in prompt:
         return "options"
+    if f"## Write {package.INCREMENTS}" in prompt:
+        return "increments"
     if f"## Write {package.VISION}" in prompt:
         return "vision"
     raise AssertionError("prompt names no step")
@@ -86,7 +128,7 @@ def _step_of(prompt: str) -> str:
 
 def _writer(calls: list | None = None, *, fail_at: str | None = None, error=None,
             doc: str = _OPEN, options: str = '{"questions": []}', reply: dict | None = None,
-            fill_reply: str = '{"items": []}'):
+            fill_reply: str = '{"items": []}', increments: str = _INC):
     """A fake model that returns each step's result. Fails at the `fail_at` step."""
     async def call(prompt, progress=None):
         step = _step_of(prompt)
@@ -100,6 +142,8 @@ def _writer(calls: list | None = None, *, fail_at: str | None = None, error=None
             return '{"lines": []}'
         if step == "fill":
             return fill_reply
+        if step == "increments":
+            return "머리말은 버려진다.\n" + increments
         fence = f"```json\n{json.dumps(reply, ensure_ascii=False)}\n```\n" if reply is not None else ""
         return fence + "머리말은 버려진다.\n" + doc
     return call
@@ -178,9 +222,10 @@ def test_the_prompt_asks_only_for_what_the_files_do_not_give():
     assert "<<<FILE aiplc-docs/discovery/use-case-intake/use-cases.md>>>" in prompt
     assert "UC1 고객 문의" in prompt and "Write in Korean" in prompt
     assert "cite them instead of copying" in _flat(prompt)
-    assert "## Features Out of Scope" in prompt and "### Open Questions" in prompt
-    assert '"빌드 전"' in prompt and '"빌드 중"' in prompt and '"PM(외부 확인)"' in prompt
-    assert "at most about 16,000 characters" in prompt
+    assert "## 이번 빌드에서 하지 않는 것" in prompt and "## 질문" in prompt and "## 인계 상태" in prompt
+    assert '"이번 빌드"' in prompt and '"증분: <a name from your plan>"' in prompt and '"외부 확인"' in prompt
+    assert '"plan"' in prompt and "[프로토타입 값]" in prompt
+    assert "at most about 20,000 characters" in prompt
     facts = _facts(prompt)
     assert facts["PM answers given at handoff"] == [
         {"topic": package._SUPPLEMENT_TOPICS["problem.evidence"], "answer": "인터뷰 5명"}]
@@ -194,9 +239,9 @@ def test_the_prompt_asks_only_for_what_the_files_do_not_give():
 def test_english_projects_get_english_labels():
     prompt = package.build_prompt(language="en", readiness=assess(B, {}),
                                   record=supplement.Supplement(), sources={})
-    assert "Write in English" in prompt and '"Before build"' in prompt
+    assert "Write in English" in prompt and '"This build"' in prompt and "## Handoff Status" in prompt
     assert open_rows.render(open_rows.Record(), package._labels("en")).startswith(
-        "| ID | Question | Who answers | When | Until answered | Source |")
+        "| ID | Question | Blocks | How it is answered | Meanwhile | If it differs | Source |")
 
 
 def test_clean_output_drops_a_preface_and_refuses_an_empty_document():
@@ -256,49 +301,48 @@ def test_lint_skips_the_cited_heading_of_an_original():
 
 
 def test_a_missing_vision_section_is_flagged():
-    """The guide assigns each section to the stage that uses it (Features In/Out → Requirements
-    Analysis, Code Generation). Without the section, that stage has nothing to read."""
+    """The start request names the sections to follow as written; without one, the run has nothing to read there."""
     assert _kinds(package.lint(_OPEN), "structure") == []
-    cut = _OPEN.replace("### Features Out of Scope", "### Later")
-    assert [term for _, term in _kinds(package.lint(cut), "structure")] == ["Features Out of Scope"]
+    cut = _OPEN.replace("## 쓰지 말 것", "## 나중에")
+    assert [term for _, term in _kinds(package.lint(cut), "structure")] == ["쓰지 말 것"]
 
 
-def test_business_constraints_end_with_an_nfr_line():
-    """One line stating the first release's non-functional needs, or that there are none new, keeps the scope from growing
-    quietly, and the classic plan runs NFR Requirements (AI-DLC TTT). The prompt asks for it; the check flags its absence."""
+def test_the_requirements_end_with_an_nfr_line():
+    """One line stating this build's non-functional needs, or that there are none new, keeps the scope from growing
+    quietly (AI-DLC TTT). The prompt asks for it; the check flags its absence."""
     prompt = package.build_prompt(language="en", readiness=assess(B, {}), record=supplement.Supplement(), sources={})
-    assert 'starts with "NFR:"' in prompt
-    bare = _OPEN.replace("## Full Scope Vision", "### Business Constraints\n- 개인정보는 국내에만 둔다 [x.md · y]\n\n## Full Scope Vision", 1)
-    assert "## Full Scope Vision" in _OPEN and bare != _OPEN
-    assert [term for _, term in _kinds(package.lint(bare), "structure")] == ["Business Constraints · NFR"]
-    for line in ("NFR: 보안·인증은 현재 체계를 따른다. 새 요구 없음.", "- **NFR**: 재료 없음"):
-        ok = bare.replace("- 개인정보는 국내에만 둔다 [x.md · y]", f"- 개인정보는 국내에만 둔다 [x.md · y]\n{line}")
-        assert _kinds(package.lint(ok), "structure") == []
-    # The line belongs to Business Constraints: one in another section does not count.
-    elsewhere = bare.replace("## Full Scope Vision", "## Full Scope Vision\nNFR: 새 요구 없음", 1)
-    assert [term for _, term in _kinds(package.lint(elsewhere), "structure")] == ["Business Constraints · NFR"]
+    assert 'starts with "NFR:"' in _flat(prompt)
+    line = "- NFR: 새 요구사항 없음. [discovery-document.md · Launch Plan]\n"
+    bare = _OPEN.replace(line, "")
+    assert bare != _OPEN
+    assert [term for _, term in _kinds(package.lint(bare), "structure")] == ["요구사항 · NFR"]
+    for nfr in ("NFR: 보안·인증은 현재 체계를 따른다. 새 요구 없음.\n", "- **NFR**: 재료 없음\n"):
+        assert _kinds(package.lint(_OPEN.replace(line, nfr)), "structure") == []
+    # The line belongs to the requirements: one in another section does not count.
+    elsewhere = bare.replace("## 배경\n", "## 배경\nNFR: 새 요구 없음\n", 1)
+    assert [term for _, term in _kinds(package.lint(elsewhere), "structure")] == ["요구사항 · NFR"]
 
 
-_TRIAGED = _vision("""| ID | 질문 | 답할 사람 | 시점 | 답이 나올 때까지 | 근거 |
-|---|---|---|---|---|---|
-| O-01 | 증빙 기록의 보존 기간은 얼마인가? | PM(외부 확인) | 빌드 전 | — | discovery-document.md · Build Decision |
-| O-02 | 개인 링크의 유효 기간은? | PM | **빌드 전** | — | envision/prfaq-clarifying-questions.md Q3 |
-| O-03 | 지원 외국어의 최종 목록은? | PM | 빌드 중 | 목록을 바꿀 수 있게 두고 영어·베트남어로 시작 | prototype/prototype-spec.md |
-| O-04 | 파일럿 개발 규모는? | 개발팀 | 빌드 전 | — | go-to-market/gtm-questions.md Q9 |
-| O-05 | 만족도 버튼의 형태는? | PM | 빌드 중 | — | go-to-market/gtm-questions.md Q15 |
-| O-06 | 확인 문제의 통과 기준은? | PM | 빌드 전 | — | legal/somewhere.md |
-| O-07 | 지점당 단말 대수는? | PM | 나중에 | — | discovery-document.md |
+_TRIAGED = _vision("""| ID | 질문 | 막는 것 | 답하는 방법 | 그동안 | 기본값과 다르면 | 근거 |
+|---|---|---|---|---|---|---|
+| O-01 | 증빙 기록의 보존 기간은 얼마인가? | 이번 빌드 | 외부 확인 (확인 중: 법무팀) | — | 재설계 | discovery-document.md · Build Decision |
+| O-02 | 개인 링크의 유효 기간은? | **이번 빌드** | PM 결정 | 없음 | 재설계 | envision/prfaq-clarifying-questions.md Q3 |
+| O-03 | 지원 외국어의 최종 목록은? | 이번 빌드 | PM 결정 | 목록을 바꿀 수 있게 두고 영어·베트남어로 시작 | 영향 작음 | prototype/prototype-spec.md |
+| O-04 | 파일럿 개발 규모는? | 이번 빌드 | 개발팀 판단 | — | 해당 없음 | go-to-market/gtm-questions.md Q9 |
+| O-05 | 만족도 버튼의 형태는? | 증분: 만족도 조사 | PM 결정 | — | 영향 작음 | go-to-market/gtm-questions.md Q15 |
+| O-06 | 확인 문제의 통과 기준은? | 이번 빌드 | 측정 → PM 결정 | — | 재설계 | legal/somewhere.md |
+| O-07 | 지점당 단말 대수는? | 나중에 | PM 결정 | — | 영향 작음 | discovery-document.md |
 """)
 _SRC = [D + "discovery-document.md", D + "envision/prfaq-clarifying-questions.md",
         D + "prototype/prototype-spec.md", D + "go-to-market/gtm-questions.md"]
 
 #: Questions the Discovery document raises in so many words — the quotes the fake model cites for its additions.
 _RAISED = {
-    "증빙 기록의 보존 기간은 얼마인가?": ("PM(외부 확인)", "빌드 전", "—"),
-    "개인 링크의 유효 기간은?": ("PM", "빌드 전", "—"),
-    "지원 외국어의 최종 목록은?": ("PM", "빌드 중", "목록을 바꿀 수 있게 두고 영어·베트남어로 시작"),
-    "파일럿 개발 규모는?": ("개발팀", "빌드 전", "—"),
-    "확인 문제의 통과 기준은?": ("PM", "빌드 전", "—"),
+    "증빙 기록의 보존 기간은 얼마인가?": ("이번 빌드", "외부 확인", "—"),
+    "개인 링크의 유효 기간은?": ("이번 빌드", "PM 결정", "—"),
+    "지원 외국어의 최종 목록은?": ("이번 빌드", "PM 결정", "목록을 바꿀 수 있게 두고 영어·베트남어로 시작"),
+    "파일럿 개발 규모는?": ("이번 빌드", "개발팀 판단", "—"),
+    "확인 문제의 통과 기준은?": ("이번 빌드", "PM 결정", "—"),
 }
 _RAISING_DOC = "# 디스커버리 문서\n\n" + "\n".join(f"- 아직 정하지 않음: {q}" for q in _RAISED) + "\n"
 #: A fully sourced project (no topic candidates), with that document.
@@ -309,27 +353,31 @@ _BLANK = _vision("")
 
 def _reply(raised=_RAISED) -> dict:
     return {"questions": [
-        {"id": f"O-{i:02d}", "question": q, "who": who, "when": when, "until": until,
+        {"id": f"O-{i:02d}", "question": q, "blocks": blocks, "how": how, "until": until, "impact": "재설계",
          "source": "discovery-document.md · 미결",
          "quote": {"file": "discovery-document.md", "text": f"아직 정하지 않음: {q}"}}
-        for i, (q, (who, when, until)) in enumerate(raised.items(), start=1)], "closed": []}
+        for i, (q, (blocks, how, until)) in enumerate(raised.items(), start=1)], "closed": []}
 
 
 def test_open_decisions_split_into_before_and_during_build_and_external_checks():
+    """Only what blocks this build is asked at handoff — an increment's questions wait for it. A row with nothing to build
+    meanwhile is asked; one with a default is folded away. An unknown "blocks" value is taken as this build, and the
+    development team's findings are not the PM's."""
     found = package.open_questions(_TRIAGED, "ko")
     assert [(q.id, q.blocking, q.external) for q in found] == [
         ("O-01", True, True), ("O-02", True, False), ("O-03", False, False),
-        ("O-05", False, False), ("O-06", True, False),
-        ("O-07", True, False)]  # an unknown timing is asked as before-build · the dev team's items are not asked
+        ("O-06", True, False), ("O-07", True, False)]
     assert found[2].until == "목록을 바꿀 수 있게 두고 영어·베트남어로 시작"
     assert found[0].until == "" and found[3].until == ""
 
 
 def test_a_triage_without_grounds_is_flagged():
-    """Each row cites a location in the included originals, and during-build rows state how to build in
-    the meantime. Timing is one of the two."""
+    """Each row cites a location in the included originals and says what it blocks — one of the values, or an increment
+    the plan names."""
     found = package.lint(_TRIAGED, sources=_SRC)
-    assert [term for _, term in _kinds(found, "triage")] == ["O-05", "O-06", "나중에"]
+    assert [term for _, term in _kinds(found, "triage")] == ["O-06", "나중에"]
+    planned = package.lint(_TRIAGED, sources=_SRC, plan=["HR 연동"])
+    assert [term for _, term in _kinds(planned, "triage")] == ["증분: 만족도 조사", "O-06", "나중에"]
     # A table missing the timing/source columns is flagged on its header row.
     old = _vision("| ID | 질문 | 답할 사람 |\n|---|---|---|\n| O-01 | 보존 기간 | PM |\n")
     assert [term for _, term in _kinds(package.lint(old), "triage")] == ["시점", "근거"]
@@ -354,18 +402,23 @@ def test_steps_write_the_open_decisions_then_the_ledger_and_readme():
     done = _run(_generate(s3, files, _writer(calls)))
     assert done.status == "ready" and done.origin == "B"
     # If the open decisions include a before-build PM decision, options are generated.
-    assert [step for step, _ in calls] == ["vision", "options"]
-    assert [s.status for s in done.steps] == ["done", "done"]
-    assert done.files == ["README.md", "start-prompt.md", "project-rules.md", "vision.md", "decisions.md"]
+    assert [step for step, _ in calls] == ["vision", "increments", "options"]
+    assert [s.status for s in done.steps] == ["done", "done", "done"]
+    assert done.files == ["README.md", "start-prompt.md", "project-rules.md", "vision.md", "increments.md",
+                          "decisions.md"]
     assert set(done.sources) == set(package.select_sources(B))
-    assert s3.blobs[package.PACKAGE_PREFIX + "vision.md"].startswith("# 샘플몰 안전ON — Vision")
+    assert s3.blobs[package.PACKAGE_PREFIX + "vision.md"].startswith("# 샘플몰 안전ON — 1차 빌드 명세")
+    assert s3.blobs[package.PACKAGE_PREFIX + "increments.md"].startswith("# 샘플몰 안전ON — 증분 목록")
+    # The increments step reads the vision just written.
+    assert "<<<FILE vision.md>>>" in calls[1][1] and "1차 빌드 명세" in calls[1][1]
     prompt = s3.blobs[package.PACKAGE_PREFIX + "start-prompt.md"]
-    assert f"/aidlc {package.AIDLC_PLAN} ./project-handoff/vision.md에 정리된 제품을 만들어 주세요." in prompt and "$aidlc" in prompt
+    assert f"/aidlc {package.AIDLC_PLAN} \"./project-handoff/vision.md를 기준으로 이번 빌드를 구현한다." in prompt and "$aidlc" in prompt
     assert "./project-handoff/discovery/에 있으니 discovery-document.md부터" in prompt
     assert s3.blobs[package.PACKAGE_PREFIX + "decisions.md"].startswith("# 결정 장부")
     readme = s3.blobs[package.PACKAGE_PREFIX + "README.md"]
     assert readme.startswith("# 개발 인계 패키지")
-    assert readme.index("start-prompt.md") < readme.index("1. `vision.md`") < readme.index("2. `decisions.md`")
+    assert (readme.index("start-prompt.md") < readme.index("1. `vision.md`") < readme.index("2. `increments.md`")
+            < readme.index("3. `decisions.md`"))
     assert all("build-instructions" not in prompt for _, prompt in calls)
     assert done.findings == []
 
@@ -379,7 +432,7 @@ def test_a_failed_step_is_reported_without_the_raw_error(error, reason):
     files = {p: f"# {p}\n" for p in B}
     failed = _run(_generate(s3, files, _writer(fail_at="vision", error=error)))
     assert failed.status == "failed" and failed.error == reason
-    assert [(s.status, s.error) for s in failed.steps] == [("failed", reason), ("pending", None)]
+    assert [(s.status, s.error) for s in failed.steps] == [("failed", reason), ("pending", None), ("pending", None)]
     assert "arn:aws" not in s3.blobs[package.MANIFEST_KEY]
 
 
@@ -397,8 +450,10 @@ async def _interrupted_after_open_async(s3, files):
     started = await package.start(s3, assess(B, {}))
     steps = package.fresh_steps()
     steps[0] = steps[0].model_copy(update={"status": "done"})
-    steps[1] = steps[1].model_copy(update={"status": "running"})
+    steps[1] = steps[1].model_copy(update={"status": "done"})
+    steps[2] = steps[2].model_copy(update={"status": "running"})
     await s3.put(package.PACKAGE_PREFIX + package.VISION, _OPEN)
+    await s3.put(package.PACKAGE_PREFIX + package.INCREMENTS, _INC)
     sources = await package.read_sources(_workspace_reader(files), package.select_sources(B))
     record = await supplement.load(s3)
     await s3.put(package.MANIFEST_KEY, started.model_copy(update={
@@ -417,7 +472,7 @@ def test_view_reports_an_interrupted_run_as_resumable_and_resuming_runs_only_the
     v = _run(package.view(s3, read=_workspace_reader(files), paths=B, running=False))
     assert v.manifest.status == "interrupted" and v.resumable
     assert [(s.status, s.error) for s in v.manifest.steps] == [
-        ("done", None), ("failed", "interrupted")]
+        ("done", None), ("done", None), ("failed", "interrupted")]
     calls: list = []
     done = _run(_generate(s3, files, _writer(calls), resume=True))
     assert done.status == "ready" and [step for step, _ in calls] == ["options"]
@@ -435,7 +490,7 @@ def test_resuming_after_the_sources_changed_starts_over():
     assert not v.resumable and v.stale
     calls: list = []
     _run(_generate(s3, files, _writer(calls), resume=True))
-    assert [step for step, _ in calls] == ["vision", "options"]
+    assert [step for step, _ in calls] == ["vision", "increments", "options"]
 
 
 def test_a_running_step_reports_thinking_then_received_characters(monkeypatch):
@@ -466,7 +521,7 @@ def test_a_running_step_reports_thinking_then_received_characters(monkeypatch):
     assert any(s["chars"] == 500 and not s["thinking"] for s in first)
     # A late-arriving progress record does not overwrite "done".
     assert snapshots[-1]["status"] == "ready"
-    assert [s["status"] for s in snapshots[-1]["steps"]] == ["done", "done"]
+    assert [s["status"] for s in snapshots[-1]["steps"]] == ["done", "done", "done"]
 
 
 def test_view_reports_stale_and_supplement_changes_after_ready():
@@ -577,9 +632,9 @@ def test_options_over_the_cap_fail_alone_and_the_package_is_complete(monkeypatch
     calls: list = []
     done = _run(_generate(s3, files, _writer(calls), paths=[*B, notes]))
     assert done.status == "ready" and done.truncated == []
-    assert [step for step, _ in calls] == ["vision"]
+    assert [step for step, _ in calls] == ["vision", "increments"]
     assert [(s.name, s.status, s.error) for s in done.steps] == [
-        ("vision", "done", None), ("options", "failed", "material_too_large")]
+        ("vision", "done", None), ("increments", "done", None), ("options", "failed", "material_too_large")]
 
 
 def test_the_handoff_writer_waits_long_and_reports_stream_progress(monkeypatch):
@@ -701,10 +756,12 @@ def test_a_question_being_checked_goes_back_as_still_open():
         question=q, pending_with="법무팀")})
     lab = package._labels("ko")
     candidates, closed = open_rows.collect(assess(A1, {}), record, {}, None, lab, {}, "decisions.md · 인계 시 보완(PM)")
-    assert [(c.kind, c.question, c.until) for c in candidates] == [("handoff", q, "확인 중: 법무팀")]
-    # Even when the model skips it, the row stays — with the PM's words and who is checking it.
+    assert [(c.kind, c.question, c.checking) for c in candidates] == [("handoff", q, "확인 중: 법무팀")]
+    # Even when the model skips it, the row stays — with the PM's words and who is checking it, blocking this build.
     [row] = open_rows.resolve({}, candidates, closed, {}, "", lab).rows
-    assert (row.question, row.who, row.until) == (q, "PM(외부 확인)", "확인 중: 법무팀")
+    assert (row.question, row.who, row.checking, row.blocks, row.how) == (
+        q, "PM(외부 확인)", "확인 중: 법무팀", "이번 빌드", "외부 확인")
+    assert "| 외부 확인 (확인 중: 법무팀) |" in open_rows.render(open_rows.Record(rows=[row]), lab)
     facts = _facts(package.build_prompt(language="ko", readiness=assess(A1, {}), record=record, sources={}))
     assert facts["PM answers given at handoff"] == []   # being checked is not an answer
 
@@ -829,12 +886,12 @@ def test_route_generates_views_and_downloads(env):
     # paths are right, and extracting into the project root does not let the package README overwrite the project's README.
     assert {n.split("/", 1)[0] for n in zf.namelist()} == {"pkg-b-handoff"}
     prompt = zf.read("pkg-b-handoff/start-prompt.md").decode()
-    assert f"/aidlc {package.AIDLC_PLAN} ./pkg-b-handoff/vision.md에 정리된 제품을 만들어 주세요." in prompt
+    assert f"/aidlc {package.AIDLC_PLAN} \"./pkg-b-handoff/vision.md를 기준으로 이번 빌드를 구현한다." in prompt
     assert "./pkg-b-handoff/decisions.md" in prompt
     # The start prompt shown on screen points to the same folder.
     assert "./pkg-b-handoff/vision.md" in body["files"]["start-prompt.md"]
     names = [n.split("/", 1)[1] for n in zf.namelist()]
-    assert {"README.md", "start-prompt.md", "project-rules.md", "vision.md", "decisions.md"} <= set(names)
+    assert {"README.md", "start-prompt.md", "project-rules.md", "vision.md", "increments.md", "decisions.md"} <= set(names)
     assert "./pkg-b-handoff/vision.md" in zf.read("pkg-b-handoff/project-rules.md").decode()
     assert package.TECH_ENV not in names
     assert "discovery/use-case-intake/use-cases.md" in names
@@ -919,7 +976,7 @@ def test_route_resumes_from_the_interrupted_step(env):
     calls: list = []
     writer["call"] = _writer(calls)
     r = client.post("/projects/pkg-resume/handoff/package", json={"resume": True})
-    assert [s["status"] for s in r.json()["steps"]] == ["done", "pending"]
+    assert [s["status"] for s in r.json()["steps"]] == ["done", "done", "pending"]
     assert _wait_settled(client, "pkg-resume")["manifest"]["status"] == "ready"
     assert [step for step, _ in calls] == ["options"]
 
@@ -1019,14 +1076,16 @@ def test_the_project_rules_carry_the_package_rules_in_the_rule_shape():
         mandated = text.split("## Mandated\n")[1]
         rules = [l for l in (forbidden + mandated).splitlines() if l.strip()]
         assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in rules)
-        assert sum(l.startswith("NEVER ") for l in rules) == forbidden.count("NEVER ") == 4
+        assert sum(l.startswith("NEVER ") for l in rules) == forbidden.count("NEVER ") == 5
         assert "./x-handoff/technical-environment.md" in mandated
         # The package's own rule checks (technology words) hold for the rules too.
         assert not [f for f in package.lint(text, language=language) if f.kind == "tech"]
         # The start request asks for them before the run reaches Requirements Analysis, and the note says why.
         v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
         requests = re.findall(r"```text\n(.+?)\n```", v2, re.DOTALL)
-        assert all("./x-handoff/project-rules.md" in r and "memory/project.md" in r for r in requests)
+        # The space's memory keeps them for the increments that follow.
+        assert all("./x-handoff/project-rules.md" in r and "memory/project.md" in r for r in requests[:2])
+        assert "memory/project.md" not in requests[2]
         assert "/aidlc --resume" in v2
     assert "누가 언제 확인했는지와 함께" in package.project_rules("ko", "x")
     assert "who confirmed it and when" in package.project_rules("en", "x")
@@ -1043,7 +1102,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
 
         prompt = package.start_prompt(language, "x-handoff", [""])
         requests = re.findall(r"```text\n(.+?)\n```", prompt, re.DOTALL)
-        assert len(requests) == 4
+        assert len(requests) == 6
         assert all("./x-handoff/skill/" in r and "./x-handoff/mcp-spec.md" in r and "./x-handoff/fidelity.md" in r
                    and "./x-handoff/record-rules.md" in r for r in requests)
 
@@ -1052,7 +1111,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
         mandated = rules.split("## Mandated\n")[1]
         lines = [l for l in (forbidden + mandated).splitlines() if l.strip()]
         assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in lines)
-        assert forbidden.count("NEVER ") == 7 and "./x-handoff/skill/" in forbidden
+        assert forbidden.count("NEVER ") == 8 and "./x-handoff/skill/" in forbidden
         assert "./x-handoff/mcp-spec.md" in mandated and "./x-handoff/record-rules.md" in mandated
         assert plain_rules.split("## Mandated\n")[1].strip() in mandated
         assert not [f for f in package.lint(rules, language=language) if f.kind == "tech"]
@@ -1169,15 +1228,16 @@ def test_facts_name_only_what_the_package_holds():
     state = assess(B + [_QFILE], {_QFILE: QUESTIONS})
     facts = _facts(package.build_prompt(language="ko", readiness=state,
                                         record=supplement.Supplement(), sources={}))
-    assert set(facts) == {"topics the source material does not cover", "prototypes", "PM answers given at handoff"}
+    assert set(facts) == {"topics the source material does not cover", "prototypes", "PM answers given at handoff",
+                          "PM's handoff judgment", "PM's review of the increment plan"}
     records = {p["spec"].split("/")[1]: p["validation records"] for p in facts["prototypes"]}
     assert records == {"customer-inquiry-triage": [], "flight-disruption-notice": ["validation-plan.md"]}
 
 
 def test_a_citation_outside_the_package_is_flagged():
     known = [D + "discovery-document.md", package.LEDGER]
-    doc = _vision(_OPEN.split("### Open Questions\n", 1)[1]).replace(
-        "[discovery-document.md · Positioning]",
+    doc = _vision(_OPEN.split("## 질문\n", 1)[1].split("## 쓰지 말 것", 1)[0]).replace(
+        "[discovery-document.md · Press Release]",
         "[go-to-market/gtm-questions.md · Q13] [prototype/validation-results.md · 결과]")
     found = _kinds(package.lint(doc, sources=known + [D + "use-case-intake/use-cases.md",
                                                       D + "validation-plan.md"]), "citation")
@@ -1204,27 +1264,31 @@ def test_the_start_prompt_and_readme_ask_for_who_confirmed_an_external_fact_and_
     behind it, and turned the features it gated on by default. The rule goes where every harness reads it."""
     ko = package.start_prompt("ko", "x-handoff")
     en = package.start_prompt("en", "x-handoff")
-    assert ko.count("누가 언제 확인했는지까지") == 4 and en.count("who confirmed it and when") == 4
-    assert "누가\n  언제 확인했는지" in package._README["ko"]
+    assert ko.count("누가 언제 확인했는지까지") == 6 and en.count("who confirmed it and when") == 6
+    assert "누가 언제 확인했는지와 함께" in package._README["ko"]
     assert "who confirmed it and when" in package._README["en"]
 
 
-def test_both_requests_skip_the_stages_the_package_already_answers():
-    """Observed (one project): on the stock plan, Intent Capture asked the PM to confirm, one by one, what vision.md
-    already states. Each request carries the plan right after `/aidlc` — the engine reads its flags from there — the
-    note says how to bring a stage back, and the before-build questions are asked where the run now starts."""
-    for language, starts_at in (("ko", "요구사항 분석 단계에서"), ("en", "in Requirements Analysis")):
+def test_both_requests_run_the_composer_at_minimal_depth_on_the_document():
+    """Observed (a workshop run): `/aidlc compose --depth minimal --test-strategy minimal "build it from <document>;
+    follow its parts as written"` dropped the stages the document answered and asked a handful of questions, where the
+    stock plans asked the PM to confirm what the document already states. Each request carries the flags right after
+    `/aidlc` — the engine reads them from there — and quotes the rest; the request names the document's parts to
+    follow, and the before-build questions are asked where the run starts."""
+    for language, starts_at, parts in (("ko", "요구사항 분석 단계에서", "그대로 따"),
+                                       ("en", "in Requirements Analysis", "as written")):
         v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
         requests = re.findall(r"```text\n(.+?)\n```", v2, re.DOTALL)
-        assert len(requests) == 2
-        assert all(r.startswith(f"/aidlc {package.AIDLC_PLAN} ") and "./x-handoff/vision.md" in r for r in requests)
-        assert all(starts_at in r for r in requests)
-        assert v2.count(package.AIDLC_PLAN) == 3 and "/aidlc --add" in v2
-    # classic has no Ideation stages, and the engine refuses a skip of a stage the scope already skips: only Refined
-    # Mockups, which is on classic's grid, is skipped.
-    assert package.AIDLC_PLAN.startswith("--scope classic ")
-    skipped = package.AIDLC_PLAN.split("--skip ")[1].split(",")
-    assert skipped == ["refined-mockups"]
+        assert len(requests) == 3
+        assert all(r.startswith(f'/aidlc {package.AIDLC_PLAN} "') for r in requests)
+        assert all(r.endswith('"') and r.count('"') == 2 for r in requests)
+        lab = package._labels(language)
+        assert all("./x-handoff/vision.md" in r and starts_at in r and parts in r for r in requests)
+        assert all(lab["spec"]["done"] in r and lab["spec"]["process"] in r for r in requests[:2])
+        # The third adds an increment to the code the earlier builds left, asking that increment's questions.
+        assert "./x-handoff/increments.md" in requests[2] and lab["blocks"]["increment"] + ": <" in requests[2]
+        assert v2.count(package.AIDLC_PLAN) == 4
+    assert package.AIDLC_PLAN == "compose --depth minimal --test-strategy minimal"
 
 
 def test_v1_requests_start_with_its_phrase_and_carry_no_v2_plan():
@@ -1236,12 +1300,13 @@ def test_v1_requests_start_with_its_phrase_and_carry_no_v2_plan():
         assert text.index("## AI-DLC v2") < text.index("## AI-DLC v1")
         v1 = text.split("## AI-DLC v1")[1]
         requests = re.findall(r"```text\n(.+?)\n```", v1, re.DOTALL)
-        assert len(requests) == 2
+        assert len(requests) == 3
         assert all(r.startswith(f"{package.AIDLC_V1} ") and "./x-handoff/vision.md" in r for r in requests)
         assert all(starts_at in r and "/aidlc" not in r and "--skip" not in r for r in requests)
         assert "./x-handoff/technical-environment.md" in requests[1]
         assert "technical-environment.md" not in requests[0]
-        assert all("./x-handoff/project-rules.md" in r and "memory/project.md" not in r for r in requests)
+        assert all("./x-handoff/project-rules.md" in r and "memory/project.md" not in r for r in requests[:2])
+        assert "./x-handoff/increments.md" in requests[2]
 
 
 # ---- decisions are the PM's; estimates stay estimates ----
@@ -1290,8 +1355,9 @@ def test_the_prompt_does_not_reopen_what_discovery_decided():
     # Closing needs a reason code can check; new questions need a quoted passage.
     assert '"decided": made, by the test above. "by" cites what makes it' in prompt
     assert "or the question is dropped" in prompt
-    # The press release is the full vision; the launch plan, decided last, sets the first release.
-    assert "that is the full vision, not a contradiction" in prompt and "the launch plan stands" in prompt
+    # The press release is the finished product; the launch plan, decided last, sets the release.
+    assert "a press release describes the finished product, not the release" in prompt
+    assert "so it stands over an earlier part" in prompt
     assert "keeps the name the material gives it" in prompt
     # Every ledger decision is the PM's; an estimate stays an estimate.
     assert "every decision in the ledger is the PM's" in prompt and "AI suggestion" not in prompt
@@ -1300,7 +1366,7 @@ def test_the_prompt_does_not_reopen_what_discovery_decided():
 
 def test_a_kept_product_name_is_not_taken_for_an_internal_number():
     """Observed (ws-o): with the tool the team records in kept by name, "M365" was flagged 14 times as if it were H3 or P1."""
-    doc = _vision(_OPEN.split("### Open Questions\n", 1)[1]).replace(
+    doc = _vision(_OPEN.split("## 질문\n", 1)[1].split("## 쓰지 말 것", 1)[0]).replace(
         "모든 안전 서류가 전자로 남는다.", "M365 기록을 대신하고 H3 가설을 검증한다.")
     assert [term for _, term in _kinds(package.lint(doc), "internal")] == ["H3"]
 
@@ -1331,9 +1397,9 @@ def test_the_rewrite_prompt_carries_what_an_internal_number_means():
 
 def test_open_question_rows_are_not_sent_for_rewriting():
     """Code renders the table from the record, and a question's wording is the key its answer is kept under."""
-    doc = _vision("""| ID | 질문 | 답할 사람 | 시점 | 답이 나올 때까지 | 근거 |
-|---|---|---|---|---|---|
-| O-01 | R2의 보존 기간은? | PM | 빌드 전 | — | use-case-intake/use-cases.md |
+    doc = _vision("""| ID | 질문 | 막는 것 | 답하는 방법 | 그동안 | 기본값과 다르면 | 근거 |
+|---|---|---|---|---|---|---|
+| O-01 | R2의 보존 기간은? | 이번 빌드 | PM 결정 | — | 재설계 | use-case-intake/use-cases.md |
 """)
     assert package._rewritable(doc, package._labels("ko")) == {}
 
@@ -1381,6 +1447,8 @@ def test_generation_rewrites_flagged_lines_before_checking():
                               ensure_ascii=False)
         if step == "options":
             return '{"questions": []}'
+        if step == "increments":
+            return _INC
         return _LEAKY
 
     manifest = _run(_generate(s3, files, call))
@@ -1399,6 +1467,8 @@ def test_a_failed_rewrite_keeps_the_document_as_written():
         step = _step_of(prompt)
         if step == "rewrite":
             raise RuntimeError("throttled")
+        if step == "increments":
+            return _INC
         return '{"questions": []}' if step == "options" else _LEAKY
 
     manifest = _run(_generate(s3, files, call))
@@ -1478,9 +1548,9 @@ def test_a_rebuild_edits_the_last_version_and_can_be_asked_to_write_anew():
     vision = dict(again)["vision"]
     assert done.edited is True and "## The previous version" in vision
     assert "Nothing in the material changed" in vision
-    # The last version goes without the Open Questions table — code renders it from its record.
+    # The last version goes without the question table — code renders it from its record.
     previous = vision.split("<<<PREVIOUS vision.md>>>", 1)[1]
-    assert "### Open Questions" in previous and "상담 이력의 보존 기간은?" not in previous
+    assert "## 질문" in previous and "상담 이력의 보존 기간은?" not in previous
     anew: list = []
     assert _run(_generate(s3, files, _writer(anew), fresh=True)).edited is False
     assert "## The previous version" not in dict(anew)["vision"]
@@ -1499,19 +1569,23 @@ def test_an_answer_given_at_handoff_reaches_the_edit_as_a_ledger_line():
     assert "<<<CHANGED decisions.md>>>" in vision and "+| 상담 이력의 보존 기간은? | 3년 |" in vision
 
 
-def test_a_go_to_market_target_the_vision_left_out_goes_back_in():
+def test_a_go_to_market_target_the_package_left_out_goes_into_the_increments():
+    """The release criteria are increments.md's: a target neither document carries goes there."""
     s3 = FakeS3Store()
     files = {p: f"# {p}\n" for p in B} | {D + "discovery-document.md": (
         "# Discovery\n\n# Part 3: Go-to-Market\n\n## 단계별 성공 기준\n\n| 시점 | 기준 |\n|---|---|\n"
         "| 30일 | 완료율 유지 |\n")}
-    row = "| 오픈 30일 완료율 | — | 유지 | 30일 시점 점검 [discovery-document.md · 단계별 성공 기준] |"
-    after = next(n for n, line in enumerate(_OPEN.splitlines(), 1) if line.startswith("| 완료율"))
+    row = "| 오픈 30일 완료율 | 유지 | 1차 빌드 | [discovery-document.md · 단계별 성공 기준] |"
+    after = next(n for n, line in enumerate(_INC.splitlines(), 1) if line.startswith("| 완료율"))
     calls: list = []
     _run(_generate(s3, files, _writer(calls, fill_reply=json.dumps(
         {"items": [{"id": "G1", "action": "add", "after": after, "text": row}]}, ensure_ascii=False))))
-    assert "fill" in [step for step, _ in calls]
-    vision = s3.blobs[package.PACKAGE_PREFIX + package.VISION]
-    assert row in vision and vision.index("| 완료율") < vision.index(row)
+    steps = [step for step, _ in calls]
+    assert steps.index("increments") < steps.index("fill")
+    assert "increments.md below" in dict(calls)["fill"]
+    increments = s3.blobs[package.PACKAGE_PREFIX + package.INCREMENTS]
+    assert row in increments and increments.index("| 완료율") < increments.index(row)
+    assert row not in s3.blobs[package.PACKAGE_PREFIX + package.VISION]
 
 
 def test_a_failed_fill_keeps_the_document_as_written():
@@ -1520,7 +1594,7 @@ def test_a_failed_fill_keeps_the_document_as_written():
         "# D\n\n# Part 3: Go-to-Market\n\n## 기준\n\n- 30일 유지\n")}
     done = _run(_generate(s3, files, _writer(fill_reply="할 수 없습니다")))
     assert done.status == "ready"
-    assert s3.blobs[package.PACKAGE_PREFIX + package.VISION].startswith("# 샘플몰 안전ON — Vision")
+    assert s3.blobs[package.PACKAGE_PREFIX + package.INCREMENTS].startswith("# 샘플몰 안전ON — 증분 목록")
 
 
 def test_resetting_clears_what_the_next_edit_would_read(env):
@@ -1696,10 +1770,10 @@ def test_the_track_follows_the_forms_of_every_prototype():
 
 
 def test_on_the_ai_tool_track_every_request_says_to_build_the_connections_not_an_app():
-    for language, word in (("ko", "새 화면이나 앱은 만들지 마세요"), ("en", "do not build new screens or an app")):
+    for language, word in (("ko", "새 화면이나 앱은 만들지 않는다"), ("en", "do not build new screens or an app")):
         requests = re.findall(r"```text\n(.+?)\n```",
                               package.start_prompt(language, "x-handoff", [""], "ai-tool"), re.DOTALL)
-        assert len(requests) == 4 and all(word in r and "./x-handoff/mcp-spec.md" in r for r in requests)
+        assert len(requests) == 6 and all(word in r and "./x-handoff/mcp-spec.md" in r for r in requests)
         # Mixed forms keep the product request: an app is still to be built.
         assert word not in package.start_prompt(language, "x-handoff", [""], "app")
         assert word not in package.start_prompt(language, "x-handoff")
@@ -1714,7 +1788,7 @@ def test_on_the_skills_track_the_rollout_guide_replaces_the_aidlc_files():
         guide, readme = fixed[package.ROLLOUT], fixed[package.README]
         assert "AI-DLC" in guide and "/aidlc" not in guide and "`skill/`" in guide and "`fidelity.md`" in guide
         assert "./x-handoff/" not in guide   # read from inside the unpacked folder
-        assert package._labels(language)["before"] in guide
+        assert package._labels(language)["blocks"]["this"] in guide
         assert "`rollout.md`" in readme and "start-prompt.md" not in readme and "project-rules.md" not in readme
         assert "technical-environment.md" not in readme and "`fidelity.md`" in readme
         assert not [f for f in package.lint(guide, language=language) if f.kind == "tech"]
@@ -1781,3 +1855,63 @@ def test_every_prototype_a_skill_with_no_tools_ships_a_rollout_guide_instead_of_
     assert zipped[root + package.ROLLOUT].decode() == files[package.ROLLOUT]
     assert root + package.START_PROMPT not in zipped and root + package.PROJECT_RULES not in zipped
     assert root + "customer-inquiry-triage/skill/customer-inquiry-triage/SKILL.md" in zipped
+
+
+# ---- this build, the increments after it, and the gates ----
+
+def test_the_pm_judgment_reaches_the_prompts_and_the_ledger():
+    """Validation was missing, waiting for a second round or negative far more often than passed (twenty workshop
+    exports). The PM's call on handing off now is a fact the Handoff Status writes, with the lock when the PM holds."""
+    record = supplement.Supplement(
+        gate=supplement.Gate(decision="hold", updated_at="2026-12-14T00:00:00Z"),
+        review=supplement.Review(confirmed=True, note="HR 연동을 맨 뒤로", updated_at="2026-12-14T00:00:00Z"))
+    prompt = package.build_prompt(language="ko", readiness=assess(B, {}), record=record, sources={})
+    facts = _facts(prompt)
+    assert facts["PM's handoff judgment"]["judgment"].startswith("do not start yet")
+    assert facts["PM's review of the increment plan"] == {
+        "plan": "confirmed by the PM", "changes the PM asks for": "HR 연동을 맨 뒤로",
+        "reviewed at": "2026-12-14T00:00:00Z"}
+    assert package._labels("ko")["lock_line"] in prompt
+    increments = package.build_increments_prompt(
+        language="ko", readiness=assess(B, {}), record=record, sources={}, vision=_OPEN,
+        plan=[open_rows.Increment(name="HR 연동", holds="대상 자동 지정")])
+    assert "1. HR 연동 — 대상 자동 지정" in increments and "the order table says PM 확정" in _flat(increments)
+    assert "## 증분: <name>" in increments and "<<<FILE vision.md>>>" in increments
+    text = ledger.build({}, record, "ko")
+    assert "| 인계 판단 | 인계 보류(잠금) |" in text and "| 증분 계획 확인 | PM 확정 — HR 연동을 맨 뒤로 |" in text
+
+
+def test_every_increment_the_questions_name_has_its_section():
+    vision = _vision("""| ID | 질문 | 막는 것 | 답하는 방법 | 그동안 | 기본값과 다르면 | 근거 |
+|---|---|---|---|---|---|---|
+| O-01 | 서식 종류별 결재선은? | 증분: 서식 확장 | PM 결정 | — | 재설계 | discovery-document.md |
+""")
+    found = package.lint_increments(_INC, vision=vision, plan=["HR 연동"])
+    assert [(f.file, f.term) for f in found if f.kind == "structure"] == [("increments.md", "증분: 서식 확장")]
+    assert package.lint_increments(_INC, vision=_OPEN, plan=["HR 연동"]) == []
+    cut = _INC.replace("## 출시 준비", "## 준비")
+    assert [f.term for f in package.lint_increments(cut, vision=_OPEN) if f.kind == "structure"] == ["출시 준비"]
+
+
+def test_a_last_version_in_the_earlier_layout_is_written_anew():
+    """Editing the guide-shaped vision.md would keep its layout."""
+    s3 = FakeS3Store()
+    files = {p: f"# {p}\n" for p in B}
+    old = "# 샘플몰 — Vision\n\n## Executive Summary\n요약\n\n### Open Questions\n"
+    _run(_generate(s3, files, _writer(doc=old)))
+    calls: list = []
+    done = _run(_generate(s3, files, _writer(calls)))
+    assert done.edited is False and "## The previous version" not in dict(calls)["vision"]
+
+
+def test_a_citation_of_a_document_the_package_writes_is_not_outside_it():
+    """Observed (a workshop run): increments.md cited vision.md on 54 lines and every one was flagged as outside the package."""
+    sources = [D + "discovery-document.md", package.LEDGER, D + "validation-plan.md", D + "use-case-intake/use-cases.md"]
+    doc = _INC.replace("## 출시 준비\n", "## 출시 준비\n- 잠금이 풀린 뒤 시작한다. [vision.md · 인계 상태]\n")
+    assert _kinds(package.lint_increments(doc, vision=_OPEN, sources=sources), "citation") == []
+    cites = _OPEN.replace("## 진행 조건\n", "## 진행 조건\n- 증분은 순서대로 더한다. [increments.md · 순서]\n")
+    assert _kinds(package.lint(cites, sources=sources), "citation") == []
+    # A file neither loaded nor written is still flagged.
+    stray = _INC.replace("## 출시 준비\n", "## 출시 준비\n- 검토. [legal/memo.md · 결론]\n")
+    assert [t for _, t in _kinds(package.lint_increments(stray, vision=_OPEN, sources=sources), "citation")] == [
+        "legal/memo.md"]

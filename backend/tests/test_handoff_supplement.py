@@ -242,3 +242,32 @@ def test_a_record_from_before_still_loads_and_drops_its_confirmations():
     raw = json.dumps({"answers": {}, "confirmed": {STRATEGY + "#1": "t0"}, "open_answers": {}})
     record = supplement.Supplement.model_validate_json(raw)
     assert record == supplement.Supplement() and "confirmed" not in record.model_dump()
+
+
+# ---- the handoff judgment and the review of the increment plan ----
+
+def test_the_handoff_judgment_and_the_plan_review_are_kept_with_their_times():
+    update = supplement.SupplementUpdate(
+        gate=supplement.GateIn(decision="anyway", reason=" 검증 일정이 밀려 실데이터 엔진부터 만든다 "),
+        review=supplement.ReviewIn(confirmed=True, note=""))
+    record = supplement.apply(supplement.Supplement(), update, now="t1")
+    assert record.gate == supplement.Gate(decision="anyway", reason="검증 일정이 밀려 실데이터 엔진부터 만든다",
+                                          updated_at="t1")
+    assert record.review == supplement.Review(confirmed=True, note="", updated_at="t1")
+    # Saving the same again keeps the times; a change stamps anew.
+    again = supplement.apply(record, update, now="t2")
+    assert again.gate.updated_at == "t1" and again.review.updated_at == "t1"
+    held = supplement.apply(record, supplement.SupplementUpdate(gate=supplement.GateIn(decision="hold")), now="t3")
+    assert held.gate.decision == "hold" and held.gate.updated_at == "t3" and held.review is None
+
+
+def test_handing_off_anyway_needs_a_reason():
+    with pytest.raises(supplement.InvalidSupplement):
+        supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(
+            gate=supplement.GateIn(decision="anyway", reason="  ")))
+
+
+def test_an_empty_review_is_no_review():
+    record = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(
+        review=supplement.ReviewIn(confirmed=False, note=" ")))
+    assert record.review is None
