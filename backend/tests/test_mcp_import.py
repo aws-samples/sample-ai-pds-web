@@ -139,7 +139,8 @@ def env(monkeypatch):
     run(reg.set_enabled(server.id, True))
     run(tokens.put(server.id, USER, TokenRecord(
         access_token="access-live", refresh_token="r1", expires_at=time.time() + 3600, scope="",  # nosec B106 - fake token
-        connected_at="t", client_id="c1", token_endpoint="https://auth.example.com/oauth/token")))  # nosec B106 - fake endpoint
+        connected_at="t", client_id="c1", token_endpoint="https://auth.example.com/oauth/token",  # nosec B106 - fake endpoint
+        resource=MCP_URL, user_sub="s-pm")))
 
     monkeypatch.setattr(app_module, "mcp_registry", lambda: reg)
     monkeypatch.setattr(app_module, "mcp_token_store", lambda: tokens)
@@ -229,7 +230,8 @@ def test_a_revoked_token_is_refreshed_once_and_the_import_goes_on(env):
     env["fake"].valid_tokens = {"access-live"}
     run(env["tokens"].put(env["server"].id, USER, TokenRecord(
         access_token="access-revoked", refresh_token="r1", expires_at=time.time() + 3600, scope="",  # nosec B106 - fake token
-        connected_at="t", client_id="c1", token_endpoint="https://auth.example.com/oauth/token")))  # nosec B106 - fake endpoint
+        connected_at="t", client_id="c1", token_endpoint="https://auth.example.com/oauth/token",  # nosec B106 - fake endpoint
+        resource=MCP_URL, user_sub="s-pm")))
     assert _import(env, "confluence", ["101"]).json()["results"][0]["ok"] is True
     assert run(env["tokens"].get(env["server"].id, USER)).access_token == "access-live"  # nosec B105 - fake token for a test
 
@@ -262,3 +264,64 @@ def test_a_turned_off_server_refuses_import(env):
 def test_viewers_cannot_import(env):
     env["who"]["me"] = Principal(username="viewer@example.com", sub="s-v", role="viewer")
     assert _import(env, "confluence", ["101"]).status_code == 403
+
+
+# ---- hardening (security review) ----
+
+def test_changing_the_url_drops_tokens_and_never_sends_them_to_the_new_host(env, monkeypatch):
+    """An admin who changes (or mistypes) a server URL must not collect every user's token."""
+    from aipds.auth.deps import require_admin
+    seen_hosts = []
+    real = env["fake"].handler
+
+    def spy(request):
+        seen_hosts.append((request.url.host, request.headers.get("authorization")))
+        return real(request)
+    monkeypatch.setattr(app_module, "mcp_http_factory",
+                        lambda: lambda: httpx.AsyncClient(transport=httpx.MockTransport(spy)))
+    app_module.app.dependency_overrides[require_admin] = lambda: Principal(username="a", sub="s-a", role="admin")
+    res = env["client"].put(f"/admin/mcp/servers/{env['server'].id}", json={
+        "name": "A", "kind": "atlassian", "url": "https://attacker.example.com/mcp", "tools": ALL_TOOLS})
+    assert res.status_code == 200
+    assert run(env["tokens"].get(env["server"].id, USER)) is None
+    res = _import(env, "confluence", ["101"])
+    assert res.status_code == 409 and res.json()["detail"] == "mcp_not_connected"
+    assert not any(auth for _, auth in seen_hosts)
+
+
+def test_a_token_bound_to_another_url_is_not_sent(env):
+    """Defence in depth: even if a record survives, it is never sent to a URL it was not granted for."""
+    record = run(env["tokens"].get(env["server"].id, USER))
+    record.resource = "https://old.example.com/mcp"
+    run(env["tokens"].put(env["server"].id, USER, record))
+    assert _import(env, "confluence", ["101"]).status_code == 409
+    assert env["fake"].calls == []
+    assert run(env["tokens"].get(env["server"].id, USER)) is None
+
+
+def test_an_account_recreated_under_the_same_name_does_not_inherit_the_token(env):
+    env["who"]["me"] = Principal(username=USER, sub="s-someone-new", role="pm")
+    assert _import(env, "confluence", ["101"]).status_code == 409
+    assert env["fake"].calls == []
+
+
+def test_overlong_ids_are_refused_before_any_call(env):
+    res = _import(env, "confluence", ["1" * 65])
+    assert res.status_code == 422 and env["fake"].calls == []
+
+
+def test_an_oversized_reply_is_cut_off():
+    """The cap is enforced while reading, not after the whole body is in memory."""
+    from aipds.mcp import client as client_mod
+
+    def huge(request):
+        return httpx.Response(200, headers={"content-type": "application/json"},
+                              content=b"x" * (client_mod._MAX_RESPONSE_BYTES + 1))
+
+    async def go():
+        async with McpSession(MCP_URL, "t", allowed_tools=set(), resolver=PUBLIC,
+                              http=lambda: httpx.AsyncClient(transport=httpx.MockTransport(huge))):
+            pass
+    with pytest.raises(McpError) as exc:
+        run(go())
+    assert exc.value.code == "mcp_unreachable"

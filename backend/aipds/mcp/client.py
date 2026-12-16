@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import httpx
 
+from aipds.mcp.bounded import ExchangeFailed, Reply, exchange
 from aipds.mcp.urlcheck import Resolver, UrlRejected, check_url
 
 _log = logging.getLogger(__name__)
@@ -20,6 +21,8 @@ PROTOCOL_VERSION = "2025-06-18"
 _TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 #: A Confluence page is capped well below this by the upload path; this only stops a runaway reply.
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+#: One JSON-RPC exchange, start to finish (a large page body takes a few seconds).
+_DEADLINE_SECONDS = 90.0
 
 
 class McpError(Exception):
@@ -53,9 +56,7 @@ def default_http() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=False)
 
 
-def _decode(res: httpx.Response) -> dict:
-    if len(res.content) > _MAX_RESPONSE_BYTES:
-        raise McpError("mcp_response_too_large", "the server's reply is too large")
+def _decode(res: Reply) -> dict:
     text = res.text
     if "text/event-stream" in res.headers.get("content-type", ""):
         # One request, one response: the last `data:` event that parses as JSON-RPC is it.
@@ -114,12 +115,16 @@ class McpSession:
             h["mcp-session-id"] = self._session_id
         return h
 
-    async def _post(self, message: dict) -> httpx.Response:
+    async def _post(self, message: dict) -> Reply:
         assert self._client is not None
-        res = await self._client.post(self._url, json=message, headers=self._headers())
-        if res.status_code == 401:
+        try:
+            res = await exchange(self._client, "POST", self._url, cap=_MAX_RESPONSE_BYTES,
+                                 deadline=_DEADLINE_SECONDS, json=message, headers=self._headers())
+        except ExchangeFailed as exc:
+            raise McpError("mcp_unreachable", str(exc)) from exc
+        if res.status == 401:
             raise Unauthorized()
-        if res.status_code == 403:
+        if res.status == 403:
             header = res.headers.get("www-authenticate", "")
             if "insufficient_scope" in header:
                 raise ScopeMissing(header)
@@ -132,8 +137,8 @@ class McpSession:
     async def _rpc(self, method: str, params: dict) -> Any:
         rid, self._next_id = self._next_id, self._next_id + 1
         res = await self._post({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
-        if res.status_code >= 400:
-            raise McpError("mcp_http_error", f"{method} -> HTTP {res.status_code}")
+        if res.status >= 400:
+            raise McpError("mcp_http_error", f"{method} -> HTTP {res.status}")
         if method == "initialize":
             self._session_id = res.headers.get("mcp-session-id")
         body = _decode(res)

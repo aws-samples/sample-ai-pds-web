@@ -53,12 +53,13 @@ def mcp_http_error(exc: McpError) -> HTTPException:
     return HTTPException(status_code=502, detail=ec.MCP_CALL_FAILED)
 
 
-async def as_user(server: McpServer, user: str, work):
+async def as_user(server: McpServer, user: Principal, work):
     """Run `work(session)` on the server as this user, with errors as HTTP responses."""
     import aipds.app as app_module
     try:
-        return await run_as(server, user, work, oauth=app_module.mcp_oauth(),
-                            tokens=app_module.mcp_token_store(), http=app_module.mcp_http_factory())
+        return await run_as(server, user.username, work, oauth=app_module.mcp_oauth(),
+                            tokens=app_module.mcp_token_store(), sub=user.sub,
+                            http=app_module.mcp_http_factory())
     except OAuthError as exc:
         raise oauth_http_error(exc)
     except McpError as exc:
@@ -101,7 +102,7 @@ async def connect(server_id: str, me: Principal = Depends(require_writer)):
     if not app_module.mcp_token_store().available:
         raise HTTPException(status_code=503, detail=ec.MCP_TOKENS_UNAVAILABLE)
     try:
-        url = await app_module.mcp_oauth().start(server, me.username)
+        url = await app_module.mcp_oauth().start(server, me.username, me.sub)
     except OAuthError as exc:
         raise oauth_http_error(exc)
     return {"authorize_url": url}
@@ -139,7 +140,7 @@ async def list_sites(server_id: str, me: Principal = Depends(require_writer)):
     """The sites this user's consent covers. The host name is the label: it is what users
     recognise, and the id is what the other routes take."""
     server = await enabled_server(server_id)
-    found = await as_user(server, me.username, atlassian.sites)
+    found = await as_user(server, me, atlassian.sites)
     return {"sites": [{"id": s.cloud_id, "url": s.url, "name": s.url.split("//", 1)[-1]}
                       for s in found]}
 
@@ -160,6 +161,6 @@ async def search(server_id: str, body: SearchBody, me: Principal = Depends(requi
         return await atlassian.search(session, body.kind, await site_of(session, body.site_id),
                                       body.query)
 
-    items = await as_user(server, me.username, work)
+    items = await as_user(server, me, work)
     return {"items": [{"kind": i.kind, "id": i.id, "title": i.title, "detail": i.detail,
                        "updated": i.updated} for i in items]}

@@ -29,8 +29,10 @@ def _blocked(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%", 1)[0])
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
-            or ip.is_reserved or ip.is_unspecified)
+    # `not is_global` also covers shared address space (100.64.0.0/10, carrier-grade NAT), which
+    # is_private does not; the explicit checks stay for readers.
+    return (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
 
 
 def check_url(url: str, *, resolver: Resolver | None = None) -> str:

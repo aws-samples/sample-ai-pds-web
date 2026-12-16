@@ -35,6 +35,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 from aipds.mcp.adapters import adapter_for
+from aipds.mcp.bounded import ExchangeFailed, Reply, exchange
 from aipds.mcp.registry import McpRegistry, McpServer, OAuthClient
 from aipds.mcp.tokens import TokenRecord, TokenStore
 from aipds.mcp.urlcheck import Resolver, UrlRejected, check_url
@@ -46,7 +47,12 @@ PENDING_TTL_SECONDS = 600
 #: dies mid-request.
 REFRESH_MARGIN_SECONDS = 120
 _TIMEOUT = httpx.Timeout(20.0, connect=10.0)
-_MAX_METADATA_BYTES = 256 * 1024
+#: Every metadata, registration and token reply is small; anything bigger is refused unread.
+_MAX_REPLY_BYTES = 256 * 1024
+_DEADLINE_SECONDS = 30.0
+#: Authorizations one user may have in flight. Each `connect` costs several outbound requests and
+#: a pending entry; a user who clicks connect repeatedly only displaces their own oldest entry.
+MAX_PENDING_PER_USER = 5
 
 
 class OAuthError(Exception):
@@ -55,6 +61,13 @@ class OAuthError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class TokenRefused(OAuthError):
+    """The token endpoint said no (400/401): the grant is dead, unlike a network failure."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("mcp_token_failed", message)
 
 
 class NotConnected(OAuthError):
@@ -73,7 +86,11 @@ class AuthServer:
 @dataclass
 class _Pending:
     server_id: str
+    #: The MCP server URL the authorization is for -- the token is bound to it (see access_token).
+    resource: str
     user: str
+    #: The Cognito `sub` of the user who started; a new account under the same name is someone else.
+    sub: str
     verifier: str
     client_id: str
     token_endpoint: str
@@ -121,9 +138,18 @@ class OAuthManager:
         except UrlRejected as exc:
             raise OAuthError("mcp_discovery_failed", f"refused metadata URL {url}: {exc}") from exc
 
+    async def _send(self, client: httpx.AsyncClient, method: str, url: str, *, failure: str,
+                    **kwargs) -> Reply:
+        try:
+            return await exchange(client, method, self._checked(url), cap=_MAX_REPLY_BYTES,
+                                  deadline=_DEADLINE_SECONDS, **kwargs)
+        except ExchangeFailed as exc:
+            raise OAuthError(failure, str(exc)) from exc
+
     async def _get_json(self, client: httpx.AsyncClient, url: str) -> dict | None:
-        res = await client.get(self._checked(url), headers={"accept": "application/json"})
-        if res.status_code != 200 or len(res.content) > _MAX_METADATA_BYTES:
+        res = await self._send(client, "GET", url, failure="mcp_discovery_failed",
+                               headers={"accept": "application/json"})
+        if res.status != 200:
             return None
         try:
             body = res.json()
@@ -132,7 +158,7 @@ class OAuthManager:
         return body if isinstance(body, dict) else None
 
     async def _resource_metadata_url(self, client: httpx.AsyncClient, server_url: str) -> str:
-        res = await client.post(self._checked(server_url), json={
+        res = await self._send(client, "POST", server_url, failure="mcp_discovery_failed", json={
             "jsonrpc": "2.0", "id": 0, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                        "clientInfo": {"name": "aipds", "version": "1"}}},
@@ -181,16 +207,20 @@ class OAuthManager:
                 raise OAuthError("mcp_registration_unsupported",
                                  f"{server.url} offers no dynamic client registration")
             async with self._http() as client:
-                res = await client.post(auth.registration_endpoint, json={
+                res = await self._send(client, "POST", auth.registration_endpoint,
+                                       failure="mcp_registration_failed", json={
                     "client_name": "AI-PDS document import",
                     "redirect_uris": [self.redirect_uri],
                     "grant_types": ["authorization_code", "refresh_token"],
                     "response_types": ["code"],
                     "token_endpoint_auth_method": "none"})  # nosec B105 - the OAuth auth-method name for a public client
-            if res.status_code not in (200, 201):
+            if res.status not in (200, 201):
                 raise OAuthError("mcp_registration_failed",
-                                 f"registration at {auth.registration_endpoint} -> {res.status_code}")
-            client_id = res.json().get("client_id")
+                                 f"registration at {auth.registration_endpoint} -> {res.status}")
+            try:
+                client_id = res.json().get("client_id")
+            except (ValueError, AttributeError):
+                client_id = None
             if not isinstance(client_id, str) or not client_id:
                 raise OAuthError("mcp_registration_failed", "registration returned no client_id")
             await self._registry.set_client(server.id, OAuthClient(
@@ -205,14 +235,18 @@ class OAuthManager:
         for state in [s for s, p in self._pending.items() if p.created < cutoff]:
             del self._pending[state]
 
-    async def start(self, server: McpServer, user: str) -> str:
+    async def start(self, server: McpServer, user: str, sub: str = "") -> str:
         """The URL to send the user's browser to."""
         auth = await self.discover(server.url)
         client_id = await self._client_for(server, auth)
         verifier = secrets.token_urlsafe(48)
         state = secrets.token_urlsafe(24)
         self._prune()
-        self._pending[state] = _Pending(server_id=server.id, user=user, verifier=verifier,
+        mine = sorted((p.created, s) for s, p in self._pending.items() if p.user == user)
+        for _, old in mine[:max(0, len(mine) - MAX_PENDING_PER_USER + 1)]:
+            del self._pending[old]
+        self._pending[state] = _Pending(server_id=server.id, resource=server.url, user=user,
+                                        sub=sub, verifier=verifier,
                                         client_id=client_id, token_endpoint=auth.token_endpoint,
                                         redirect_uri=self.redirect_uri, created=self._clock())
         adapter = adapter_for(server.kind)
@@ -235,23 +269,29 @@ class OAuthManager:
             "grant_type": "authorization_code", "client_id": pending.client_id, "code": code,
             "redirect_uri": pending.redirect_uri, "code_verifier": pending.verifier})
         await self._tokens.put(pending.server_id, user, self._record(
-            token, client_id=pending.client_id, token_endpoint=pending.token_endpoint))
+            token, client_id=pending.client_id, token_endpoint=pending.token_endpoint,
+            resource=pending.resource, sub=pending.sub))
         return pending.server_id
 
     async def _token_request(self, endpoint: str, form: dict[str, str]) -> dict[str, Any]:
         async with self._http() as client:
-            res = await client.post(self._checked(endpoint), data=form,
-                                    headers={"accept": "application/json"})
-        if res.status_code != 200:
+            res = await self._send(client, "POST", endpoint, failure="mcp_token_failed", data=form,
+                                   headers={"accept": "application/json"})
+        if res.status in (400, 401):
             # The body may echo the request; only the status reaches the log.
-            raise OAuthError("mcp_token_failed", f"token endpoint -> {res.status_code}")
-        body = res.json()
+            raise TokenRefused(f"token endpoint -> {res.status}")
+        if res.status != 200:
+            raise OAuthError("mcp_token_failed", f"token endpoint -> {res.status}")
+        try:
+            body = res.json()
+        except ValueError:
+            body = None
         if not isinstance(body, dict) or not body.get("access_token"):
             raise OAuthError("mcp_token_failed", "token endpoint returned no access_token")
         return body
 
-    def _record(self, token: dict, *, client_id: str, token_endpoint: str,
-                previous: TokenRecord | None = None) -> TokenRecord:
+    def _record(self, token: dict, *, client_id: str, token_endpoint: str, resource: str,
+                sub: str, previous: TokenRecord | None = None) -> TokenRecord:
         expires_in = token.get("expires_in")
         lifetime = float(expires_in) if isinstance(expires_in, (int, float)) else 3600.0
         return TokenRecord(
@@ -261,16 +301,32 @@ class OAuthManager:
             expires_at=self._clock() + lifetime,
             scope=token.get("scope") or (previous.scope if previous else ""),
             connected_at=previous.connected_at if previous else _now_iso(),
-            client_id=client_id, token_endpoint=token_endpoint)
+            client_id=client_id, token_endpoint=token_endpoint, resource=resource, user_sub=sub)
 
     # ---- use ----
 
-    async def access_token(self, server: McpServer, user: str) -> str:
-        """A live access token, refreshed when it is about to expire. NotConnected when the
-        user has none or the refresh is refused (they connect again)."""
+    async def usable_record(self, server: McpServer, user: str, sub: str = "") -> TokenRecord:
+        """The user's token record, if it may be sent to this server as it is now.
+
+        **A token is bound to the server URL it was granted for and to the account that granted
+        it.** An admin who changes a server's URL (or mistypes it) must not have every connected
+        user's token sent to the new host, and an account re-created under a former user's name
+        must not inherit that person's grant. Either mismatch forgets the token.
+        """
         record = await self._tokens.get(server.id, user)
         if record is None:
             raise NotConnected()
+        if record.resource != server.url or (sub and record.user_sub and record.user_sub != sub):
+            _log.info("MCP token for server %s no longer matches its server or account; dropped",
+                      server.id)
+            await self._tokens.delete(server.id, user)
+            raise NotConnected("the token was granted for another server URL or account")
+        return record
+
+    async def access_token(self, server: McpServer, user: str, sub: str = "") -> str:
+        """A live access token, refreshed when it is about to expire. NotConnected when the
+        user has none, it is bound elsewhere, or the refresh is refused (they connect again)."""
+        record = await self.usable_record(server, user, sub)
         if record.expires_at - REFRESH_MARGIN_SECONDS > self._clock():
             return record.access_token
         return (await self.refresh(server, user, record)).access_token
@@ -283,11 +339,13 @@ class OAuthManager:
             token = await self._token_request(record.token_endpoint, {
                 "grant_type": "refresh_token", "client_id": record.client_id,
                 "refresh_token": record.refresh_token})
-        except OAuthError as exc:
+        except TokenRefused as exc:
             _log.info("refresh refused for MCP server %s: %s", server.id, exc)
             await self._tokens.delete(server.id, user)
             raise NotConnected("refresh refused") from exc
-        fresh = self._record(token, client_id=record.client_id,
-                             token_endpoint=record.token_endpoint, previous=record)
+        # Any other failure (network, 5xx) propagates as is and keeps the token: a blip at the
+        # authorization server must not cost the user their connection.
+        fresh = self._record(token, client_id=record.client_id, token_endpoint=record.token_endpoint,
+                             resource=record.resource, sub=record.user_sub, previous=record)
         await self._tokens.put(server.id, user, fresh)
         return fresh

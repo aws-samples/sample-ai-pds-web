@@ -50,7 +50,7 @@ def test_bad_urls_are_rejected(url):
         check_url(url, resolver=PUBLIC)
 
 
-@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "10.1.2.3", "192.168.0.1",
+@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "10.1.2.3", "192.168.0.1", "100.64.0.1",
                                      "::1", "fd00::1", "::ffff:169.254.169.254"])
 def test_a_host_resolving_inward_is_rejected(address):
     """The admin screen must not become a way to reach the metadata service or a loopback port."""

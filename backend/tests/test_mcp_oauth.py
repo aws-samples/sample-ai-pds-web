@@ -92,7 +92,7 @@ def env():
     fake = FakeAuthServer()
     clock = [1000.0]
     mgr = OAuthManager(reg, tokens, app_origin=ORIGIN, resolver=PUBLIC, clock=lambda: clock[0],
-                       http=lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)))
+                       http=lambda: httpx.AsyncClient(transport=httpx.MockTransport(lambda r: fake.handler(r))))
     server = run(reg.create(ServerInput(name="A", kind="atlassian", url=MCP_URL,
                                         tools=[t.name for t in ATLASSIAN.tools]), by="admin"))
     run(reg.set_enabled(server.id, True))
@@ -164,6 +164,43 @@ def test_an_expiring_token_is_refreshed(env):
     assert run(env["mgr"].access_token(env["server"], "pm@example.com")) == "access-2"
     record = run(env["tokens"].get(env["server"].id, "pm@example.com"))
     assert record.refresh_token == "refresh-2"  # nosec B105 - a fake token for a test
+
+
+def test_a_refresh_that_fails_for_another_reason_keeps_the_token(env):
+    """A network blip or a 5xx at the authorization server must not cost the user the connection."""
+    url = run(env["mgr"].start(env["server"], "pm@example.com"))
+    run(env["mgr"].finish(*env["fake"].consent(url), "pm@example.com"))
+    env["clock"][0] += 28800
+    real = env["fake"].handler
+
+    def broken(request):
+        if request.url.path == "/oauth/token":
+            return httpx.Response(503)
+        return real(request)
+    env["fake"].handler = broken
+    with pytest.raises(OAuthError) as exc:
+        run(env["mgr"].access_token(env["server"], "pm@example.com"))
+    assert exc.value.code == "mcp_token_failed" and not isinstance(exc.value, NotConnected)
+    assert run(env["tokens"].get(env["server"].id, "pm@example.com")) is not None
+
+
+def test_pending_authorizations_per_user_are_capped(env):
+    from aipds.mcp.oauth import MAX_PENDING_PER_USER
+    for _ in range(MAX_PENDING_PER_USER + 3):
+        run(env["mgr"].start(env["server"], "pm@example.com"))
+    run(env["mgr"].start(env["server"], "other@example.com"))
+    mine = [p for p in env["mgr"]._pending.values() if p.user == "pm@example.com"]
+    assert len(mine) == MAX_PENDING_PER_USER
+    assert len(env["mgr"]._pending) == MAX_PENDING_PER_USER + 1
+
+
+def test_the_token_is_bound_to_the_server_url_and_the_account(env):
+    url = run(env["mgr"].start(env["server"], "pm@example.com", "s-pm"))
+    run(env["mgr"].finish(*env["fake"].consent(url), "pm@example.com"))
+    record = run(env["tokens"].get(env["server"].id, "pm@example.com"))
+    assert record.resource == MCP_URL and record.user_sub == "s-pm"
+    with pytest.raises(NotConnected):
+        run(env["mgr"].access_token(env["server"], "pm@example.com", "s-other"))
 
 
 def test_a_refused_refresh_disconnects(env):

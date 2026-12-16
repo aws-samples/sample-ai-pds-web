@@ -10,7 +10,9 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
 
 from aipds import error_codes as ec
 from aipds.auth.deps import require_writer
@@ -35,7 +37,9 @@ class ImportBody(BaseModel):
     server_id: str = Field(min_length=1, max_length=40)
     kind: str = Field(max_length=20)
     site_id: str = Field(min_length=1, max_length=100)
-    ids: list[str] = Field(min_length=1, max_length=MAX_ITEMS)
+    #: A page id or an issue key; anything longer is not one, and the id reaches the log.
+    ids: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]] = Field(
+        min_length=1, max_length=MAX_ITEMS)
 
 
 @router.post("/projects/{pid}/mcp/import")
@@ -56,7 +60,7 @@ async def import_documents(pid: str, body: ImportBody, me: Principal = Depends(r
             except McpError as exc:
                 if exc.code in ("mcp_scope_missing", "mcp_unauthorized"):
                     raise
-                _log.info("MCP import of %s %s failed: %s", body.kind, item_id, exc)
+                _log.info("MCP import of %s %r failed: %s", body.kind, item_id, exc)
                 results.append({"id": item_id, "ok": False, "error": ec.MCP_CALL_FAILED
                                 if exc.code not in ("mcp_item_invalid",) else exc.code})
                 continue
@@ -65,7 +69,7 @@ async def import_documents(pid: str, body: ImportBody, me: Principal = Depends(r
             results.append({"id": item_id, "ok": True, "source_url": snap.source_url, **stored})
         return results
 
-    results = await as_user(server, me.username, work)
+    results = await as_user(server, me, work)
     _log.info("%s imported %d/%d %s documents from MCP server %s into %s", me.username,
               sum(r["ok"] for r in results), len(results), body.kind, server.id, pid)
     return {"results": results}

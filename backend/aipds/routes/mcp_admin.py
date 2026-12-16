@@ -80,10 +80,16 @@ async def create_server(body: ServerBody, me: Principal = Depends(require_admin)
 
 @admin_router.put("/servers/{server_id}")
 async def update_server(server_id: str, body: ServerBody, me: Principal = Depends(require_admin)):
+    import aipds.app as app_module
+    before = await _registry().get(server_id)
     try:
         server = await _registry().update(server_id, ServerInput(**body.model_dump()))
     except RegistryError as exc:
         raise _http_error(exc)
+    if before is not None and before.url != server.url:
+        # Users consented for the old server. Their tokens must never reach the new URL -- a
+        # changed or mistyped URL would otherwise collect every connected user's token.
+        await app_module.mcp_token_store().delete_server(server_id)
     _log.info("MCP server %s updated by %s", server_id, me.username)
     return {"server": admin_view(server)}
 

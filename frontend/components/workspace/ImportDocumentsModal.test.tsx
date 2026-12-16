@@ -98,3 +98,17 @@ describe("AttachFilesModal import entry", () => {
     expect(onOpenImport).toHaveBeenCalled();
   });
 });
+
+describe("takeMcpReturn", () => {
+  it("only hands back paths on this origin", async () => {
+    const { rememberMcpReturn } = await import("@/lib/api/mcp");
+    for (const bad of ["//evil.example.com/x", "/\\evil.example.com/x", "https://evil.example.com/"]) {
+      rememberMcpReturn(bad);
+      expect(takeMcpReturn()).toBe("/");
+    }
+    rememberMcpReturn("/projects/p1/workspace?mcpImport=1");
+    expect(takeMcpReturn()).toBe("/projects/p1/workspace?mcpImport=1");
+    // Single use.
+    expect(takeMcpReturn()).toBe("/");
+  });
+});

@@ -39,6 +39,9 @@ class TokenRecord:
     #: the server record: re-registration or a moved endpoint must not strand a live token.
     client_id: str = ""
     token_endpoint: str = ""
+    #: The MCP server URL and the Cognito `sub` the grant belongs to (oauth.usable_record).
+    resource: str = ""
+    user_sub: str = ""
 
 
 class Cipher(Protocol):

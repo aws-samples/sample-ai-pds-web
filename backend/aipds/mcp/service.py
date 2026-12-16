@@ -19,7 +19,8 @@ T = TypeVar("T")
 
 
 async def run_as(server: McpServer, user: str, work: Callable[[McpSession], Awaitable[T]], *,
-                 oauth: OAuthManager, tokens: TokenStore, http=None, resolver=None) -> T:
+                 oauth: OAuthManager, tokens: TokenStore, sub: str = "", http=None,
+                 resolver=None) -> T:
     adapter = adapter_for(server.kind)
     allowed = adapter.allowed_tools(server.tools) if adapter else set()
     extra = {"http": http} if http is not None else {}
@@ -30,11 +31,9 @@ async def run_as(server: McpServer, user: str, work: Callable[[McpSession], Awai
             return await work(session)
 
     try:
-        return await attempt(await oauth.access_token(server, user))
+        return await attempt(await oauth.access_token(server, user, sub))
     except Unauthorized:
-        record = await tokens.get(server.id, user)
-        if record is None:
-            raise NotConnected()
+        record = await oauth.usable_record(server, user, sub)
         fresh = await oauth.refresh(server, user, record)
         try:
             return await attempt(fresh.access_token)

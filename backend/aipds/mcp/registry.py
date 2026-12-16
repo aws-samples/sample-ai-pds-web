@@ -157,8 +157,10 @@ class McpRegistry:
         if clean.kind != server.kind:
             raise RegistryError("invalid", "the server kind cannot be changed; register a new server")
         if clean.url != server.url:
-            # The OAuth client was registered with the old server; tokens issued for it are not
-            # valid at the new one, so the next connection registers again.
+            # The OAuth client was registered with the old server, so the next connection
+            # registers again. Users' tokens for the old URL are dropped by the route
+            # (mcp_admin.update_server), and a token is never sent to a URL it was not granted
+            # for anyway (oauth.usable_record).
             server.client = None
         server.name, server.url, server.tools = clean.name, clean.url, clean.tools
         server.updated_at = _now()

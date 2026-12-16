@@ -152,5 +152,16 @@ export function takeMcpReturn(): string {
     path = sessionStorage.getItem(RETURN_KEY);
     sessionStorage.removeItem(RETURN_KEY);
   } catch { /* ignore */ }
-  return path && path.startsWith("/") && !path.startsWith("//") ? path : "/";
+  return isSameOriginPath(path) ? path! : "/";
+}
+
+/** A path on this origin. Resolving it is the check: "//host" and "/\\host" both look like paths
+ *  but browsers read them as another origin. */
+function isSameOriginPath(path: string | null): boolean {
+  if (!path || !path.startsWith("/")) return false;
+  try {
+    return new URL(path, window.location.origin).origin === window.location.origin;
+  } catch {
+    return false;
+  }
 }
