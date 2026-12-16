@@ -145,3 +145,11 @@ MCP_DISCOVERY_FAILED = "mcp_discovery_failed"
 MCP_REGISTRATION_UNSUPPORTED = "mcp_registration_unsupported"
 MCP_REGISTRATION_FAILED = "mcp_registration_failed"
 MCP_TOKEN_FAILED = "mcp_token_failed"  # nosec B105 - an error code name, not a secret
+# The token lacks a scope a tool needs -- the user connects again to grant it.
+MCP_SCOPE_MISSING = "mcp_scope_missing"
+# The MCP server answered with something import cannot use (logged with the detail).
+MCP_CALL_FAILED = "mcp_call_failed"
+# The site is not among those the user's token covers.
+MCP_SITE_UNKNOWN = "mcp_site_unknown"
+# The admin did not turn on the tools this kind of document needs.
+MCP_KIND_NOT_ENABLED = "mcp_kind_not_enabled"

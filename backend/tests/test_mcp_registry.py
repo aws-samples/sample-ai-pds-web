@@ -73,7 +73,7 @@ def test_a_good_url_is_normalized():
 
 def test_scopes_are_derived_from_the_tools_turned_on():
     assert ATLASSIAN.scopes_for(["searchJiraIssuesUsingJql", "getJiraIssue"]) == [
-        "offline_access", "read:me", "search:jira:agent-interface", "read:jira:agent-interface"]
+        "offline_access", "read:me", "read:account", "search:jira:agent-interface", "read:jira:agent-interface"]
 
 
 def test_a_capability_needs_all_of_its_tools():

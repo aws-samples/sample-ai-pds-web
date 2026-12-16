@@ -37,6 +37,13 @@ class Adapter:
     tools: tuple[AdapterTool, ...] = field(default_factory=tuple)
     #: Extra authorize-request parameters the server's authorization server expects.
     authorize_params: dict[str, str] = field(default_factory=dict)
+    #: Read tools every import needs whatever the admin turned on (listing the user's sites).
+    #: Their scopes are in `base_scopes`.
+    base_tools: tuple[str, ...] = ()
+
+    def allowed_tools(self, tool_names: list[str]) -> set[str]:
+        """The only tools the backend will call on a server with these tools turned on."""
+        return set(self.base_tools) | {t.name for t in self.tools if t.name in set(tool_names)}
 
     def tool(self, name: str) -> AdapterTool | None:
         return next((t for t in self.tools if t.name == name), None)
@@ -70,8 +77,10 @@ ATLASSIAN = Adapter(
     label="Atlassian (Jira, Confluence)",
     default_url="https://mcp.atlassian.com/v2/mcp",
     # offline_access: a refresh token, so a user is not sent back to the consent screen every
-    # 8 hours. read:me: whose token this is, shown on the connection.
-    base_scopes=("offline_access", "read:me"),
+    # 8 hours. read:me: whose token this is. read:account: getAccessibleAtlassianResources, the
+    # sites the user consented to (a token may cover several).
+    base_scopes=("offline_access", "read:me", "read:account"),
+    base_tools=("getAccessibleAtlassianResources",),
     tools=(
         AdapterTool("searchConfluence", ("search:confluence:agent-interface",), "confluence"),
         AdapterTool("getConfluenceContent", ("read:confluence:agent-interface",), "confluence"),

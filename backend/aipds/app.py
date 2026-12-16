@@ -218,6 +218,12 @@ def mcp_oauth():
     return _mcp_oauth
 
 
+def mcp_http_factory():
+    """The httpx client factory MCP calls use (monkeypatchable in tests)."""
+    from aipds.mcp.client import default_http
+    return default_http
+
+
 @functools.lru_cache(maxsize=None)
 def kms_client(region: str):
     return boto3.client("kms", region_name=region)
@@ -975,6 +981,8 @@ app.include_router(history.router, dependencies=_PROJECT_AUTH)
 
 from aipds.routes import uploads  # noqa: E402
 app.include_router(uploads.router, dependencies=_PROJECT_AUTH)
+from aipds.routes import mcp_import  # noqa: E402
+app.include_router(mcp_import.router, dependencies=_PROJECT_AUTH)
 
 from aipds.routes import work_context as work_context_routes  # noqa: E402
 app.include_router(work_context_routes.router, dependencies=_PROJECT_AUTH)
