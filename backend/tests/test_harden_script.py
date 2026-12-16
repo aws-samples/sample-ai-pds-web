@@ -396,3 +396,13 @@ def test_a_held_instance_still_gets_its_mcp_settings(host):
     proc, _ = host.run("sync")
     assert proc.returncode == 0 and "held" in proc.stdout
     assert KMS_KEY in (host.dropin / "mcp.conf").read_text()
+
+
+def test_without_the_app_origin_parameter_the_frontend_origin_is_used(host):
+    """An instance that predates /aipds/app-origin has its origin only in the frontend unit."""
+    host.param("/aipds/mcp-kms-key-arn", KMS_KEY)
+    host.unit_env("aipds-frontend", f"APP_BASE_URL={APP}/")
+    proc, calls = host.run("sync")
+    assert proc.returncode == 0, proc.stderr
+    assert (host.dropin / "mcp.conf").read_text() == (
+        f"[Service]\nEnvironment=AIPDS_MCP_KMS_KEY_ID={KMS_KEY}\nEnvironment=AIPDS_APP_ORIGIN={APP}\n")

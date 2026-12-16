@@ -239,6 +239,11 @@ sync_mcp() {
   local restart=$1 key origin want file=$DROPIN/mcp.conf
   key=$(get_param "$PARAM_MCP_KMS_KEY")
   origin=$(get_param "$PARAM_APP_ORIGIN")
+  # An instance older than the app-origin parameter still knows its origin from its own frontend unit.
+  if [ -z "$origin" ]; then
+    origin=$(unit_env aipds-frontend APP_BASE_URL)
+    origin=${origin%/}
+  fi
   if [ -z "$key" ] || [ -z "$origin" ]; then
     echo "aipds-harden: no $PARAM_MCP_KMS_KEY or app origin — MCP connections stay unavailable" >&2
     return 0
