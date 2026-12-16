@@ -348,3 +348,61 @@ def test_a_held_instance_still_gets_its_app_origin(host):
     proc, _ = host.run("sync")
     assert proc.returncode == 0 and "held" in proc.stdout
     assert APP in (host.front_dropin / "app-origin.conf").read_text()
+
+
+# ---- MCP import settings (HostingStack's /aipds/mcp-kms-key-arn + the app origin) ----
+
+KMS_KEY = "arn:aws:kms:ap-northeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+
+
+def test_the_mcp_settings_are_applied_once_both_values_exist(host):
+    host.param("/aipds/mcp-kms-key-arn", KMS_KEY)
+    proc, calls = host.run("sync")
+    assert proc.returncode == 0, proc.stderr
+    # The redirect URI needs the app origin too; without it nothing is written.
+    assert not (host.dropin / "mcp.conf").exists()
+    assert "MCP connections stay unavailable" in proc.stderr
+
+    host.param("/aipds/app-origin", APP)
+    proc, calls = host.run("sync")
+    assert proc.returncode == 0, proc.stderr
+    assert (host.dropin / "mcp.conf").read_text() == (
+        f"[Service]\nEnvironment=AIPDS_MCP_KMS_KEY_ID={KMS_KEY}\nEnvironment=AIPDS_APP_ORIGIN={APP}\n")
+    assert _restarts(calls) == ["restart aipds-backend"]
+
+    proc, calls = host.run("sync")
+    assert proc.returncode == 0 and _restarts(calls) == []
+
+
+@pytest.mark.parametrize("value", [
+    "alias/aipds-mcp",
+    f"{KMS_KEY}\nEnvironment=LD_PRELOAD=/tmp/evil.so",
+])
+def test_anything_but_a_kms_key_arn_is_not_written(host, value):
+    host.param("/aipds/mcp-kms-key-arn", value)
+    host.param("/aipds/app-origin", APP)
+    proc, calls = host.run("sync")
+    assert proc.returncode == 0, proc.stderr
+    assert "not a KMS key ARN" in proc.stderr
+    assert not (host.dropin / "mcp.conf").exists()
+
+
+def test_a_held_instance_still_gets_its_mcp_settings(host):
+    """hold rolls back the sandbox; document import has nothing to do with it."""
+    host.conf.mkdir(parents=True, exist_ok=True)
+    (host.conf / "hold").write_text("disable at 2026-09-24T00:00:00Z\n")
+    host.param("/aipds/mcp-kms-key-arn", KMS_KEY)
+    host.param("/aipds/app-origin", APP)
+    proc, _ = host.run("sync")
+    assert proc.returncode == 0 and "held" in proc.stdout
+    assert KMS_KEY in (host.dropin / "mcp.conf").read_text()
+
+
+def test_without_the_app_origin_parameter_the_frontend_origin_is_used(host):
+    """An instance that predates /aipds/app-origin has its origin only in the frontend unit."""
+    host.param("/aipds/mcp-kms-key-arn", KMS_KEY)
+    host.unit_env("aipds-frontend", f"APP_BASE_URL={APP}/")
+    proc, calls = host.run("sync")
+    assert proc.returncode == 0, proc.stderr
+    assert (host.dropin / "mcp.conf").read_text() == (
+        f"[Service]\nEnvironment=AIPDS_MCP_KMS_KEY_ID={KMS_KEY}\nEnvironment=AIPDS_APP_ORIGIN={APP}\n")

@@ -87,7 +87,7 @@ proto-config/      빌드 에이전트 전용 CLAUDE_CONFIG_DIR — 위와 반�
 | 화면 | 하는 일 | 접근 |
 |---|---|---|
 | `/` | 소유하거나 열람하는 프로젝트(관리자는 전부)의 목록·생성·내보내기·가져오기 | 로그인 |
-| `/projects/{id}/workspace` | Discovery 대화 — 실시간 턴, 질문 시트, 첨부, 생성 문서 드로어 | 프로젝트 |
+| `/projects/{id}/workspace` | Discovery 대화 — 실시간 턴, 질문 시트, 첨부(Jira·Confluence 문서 가져오기 포함), 생성 문서 드로어 | 프로젝트 |
 | `/projects/{id}/dashboard` | 스테이지 진행·산출물·활동 | 프로젝트 |
 | `/projects/{id}/review` | 문서 리뷰와 승인 게이트 | 프로젝트 |
 | `/projects/{id}/questions` | 질문 파일 하나를 펼쳐 답하는 화면 | 프로젝트 |
@@ -95,7 +95,8 @@ proto-config/      빌드 에이전트 전용 CLAUDE_CONFIG_DIR — 위와 반�
 | `/projects/{id}/handoff` | AI-DLC 인계 — 준비 상태, 보완 질문, 패키지(vision 문서·결정 장부·시작 프롬프트)와 zip | 프로젝트 |
 | `/survey/{token}` | 익명 검증 설문 | **공개**(토큰) |
 | `/api/proto/{pid}/{slug}` | 빌드된 프로토타입. **프리뷰 도메인(`AipdsPreviewStack`)에서만** 서빙된다. 공유 링크가 접근 쿠키를 심고, 쿠키가 없으면 404가 정답이다 | **공개**(토큰 쿠키) |
-| `/admin/users` · `/admin/models` · `/admin/design` | 사용자·역할, 모델 카탈로그, 브랜드 디자인 프로필 | admin |
+| `/admin/users` · `/admin/models` · `/admin/design` · `/admin/mcp` | 사용자·역할, 모델 카탈로그, 브랜드 디자인 프로필, 문서 가져오기용 MCP 서버 | admin |
+| `/mcp/callback` | MCP 서버 동의 화면에서 돌아오는 곳 — 사용자 본인의 세션으로 연결을 마친다 | 로그인 |
 | `/manual` | 매뉴얼. 계정을 받기 전에 무엇을 하는 도구인지 읽을 수 있도록 로그인 앞에 있다 | **공개** |
 
 ---
@@ -151,6 +152,7 @@ npx cdk deploy --all --require-approval never \
 | `AipdsPreviewStack` | 프로토타입만 서빙하는 별도 CloudFront |
 | `AipdsAgentCredsStack` | 샌드박스의 에이전트·프로토타입이 쓰는 Bedrock 전용 롤 |
 | `AipdsUploadCorsStack` | 인스턴스가 버킷 CORS에 자기 앱 오리진을 유지하는 권한(프로젝트 가져오기는 S3로 직접 올린다) |
+| `AipdsMcpStack` | Jira·Confluence 문서 가져오기(MCP)의 사용자 토큰을 암호화하는 KMS 키 + 버킷 `mcp/` 권한 |
 
 - **15~20분 걸린다.** `cdk deploy`가 끝난 뒤에도 인스턴스가 첫 빌드를 마치는 몇 분 동안
   CloudFront가 502를 줄 수 있다. 그 몇 분 뒤 인스턴스가 샌드박스·IMDS 차단·프리뷰 오리진을
@@ -301,7 +303,8 @@ vision 문서는 모델이 쓰지만, 열린 질문 표는 코드가 모은 후�
 - 프로토타입은 아이디어 검증용으로 쓰고 버리는 코드이지 운영 소프트웨어가 아니며, 계정 없이 열리는
   링크로 공유된다. 실제 개인정보나 기밀 데이터를 프로토타입이나 설문에 넣지 않는다.
 - 업로드한 자료는 모델로 전달된다. 워크숍에 필요한 것만 올린다. 자격증명으로 보이는 값은 감사 기록에서
-  가려지지만, 그 밖에는 걸러지지 않는다.
+  가려지지만, 그 밖에는 걸러지지 않는다. Jira·Confluence에서 가져온 문서도 같다 — 사용자가 고른 문서만 본인
+  계정의 권한으로 가져오지만, 가져온 내용은 업로드와 똑같이 모델에 전달되고 내보내기·인계 패키지에 들어간다.
 - Amazon Bedrock Guardrails는 구성되어 있지 않다. 콘텐츠 필터링이 필요한 용도라면 추가한다 — 예를
   들어 Bedrock을 직접 부르는 프로토타입은 Converse 호출에 가드레일을 함께 넘길 수 있다.
 - 배포되는 롤은 Claude를 **global** 교차 리전 추론 프로파일로 호출하고, 이 프로파일은 요청을 지원되는

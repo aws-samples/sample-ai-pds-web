@@ -15,11 +15,12 @@
 | `AipdsPreviewStack` | 프리뷰 전용 CloudFront |
 | `AipdsAgentCredsStack` | 샌드박스 프로세스용 Bedrock 전용 `AgentRole` |
 | `AipdsUploadCorsStack` | 인스턴스 롤이 버킷 CORS를 읽고 쓰는 권한 |
+| `AipdsMcpStack` | MCP 문서 가져오기의 토큰 KMS 키(회전, RETAIN) + 인스턴스 롤의 그 키·버킷 `mcp/` 권한 |
 
 **앞의 셋**은 서로를 참조하므로(`bin/app.ts`가 버킷·User Pool을 호스팅 스택에 넘긴다) `--all`로 함께
 배포하고, 순서는 CDK가 정한다.
 
-**뒤의 셋**이 따로 있는 이유는 한 가지 사실 때문이다: **HostingStack을 배포하면 EC2가 교체될 수
+**뒤의 넷**이 따로 있는 이유는 한 가지 사실 때문이다: **HostingStack을 배포하면 EC2가 교체될 수
 있다.** AMI가 고정되어 있지 않고(`latestAmazonLinux2023()`) user-data가 템플릿의 일부이므로
 (`userDataCausesReplacement`), HostingStack을 바꾸는 모든 것이 새 인스턴스를 부를 수 있다. 그래서
 인스턴스가 부팅 뒤에 켜는 기능은 HostingStack이 만든 것(인스턴스 롤, 오리진 시크릿, VPC
@@ -30,7 +31,9 @@
   SSM 파라미터를 쓰고(`lib/instance-params.ts`) 인스턴스가 실행 시점에 읽는다 — 부팅 때와 그 뒤
   2분마다 `aipds-harden sync`. 파라미터가 없으면 그 기능은 꺼진 채이고, 켜져 있던 것을 끄지는 않는다.
   HostingStack 자신의 앱 오리진(프런트엔드의 `APP_BASE_URL`)도 같은 길로 온다: 그 배포가 VPC 오리진으로
-  인스턴스를 가리키므로 인스턴스의 user-data가 배포를 참조할 수 없다.
+  인스턴스를 가리키므로 인스턴스의 user-data가 배포를 참조할 수 없다. `AipdsMcpStack`의 토큰 KMS 키
+  ARN(`/aipds/mcp-kms-key-arn`)도 같은 길로 오고, `aipds-harden`이 앱 오리진과 함께 백엔드 drop-in(`mcp.conf`)에
+  `AIPDS_MCP_KMS_KEY_ID`·`AIPDS_APP_ORIGIN`으로 넣는다. 이 키는 스택을 지워도 남는다(RETAIN).
 - **배포하는 두 가지 방식**(`lib/sandbox-stacks.ts`). 새 환경에서는 HostingStack의 값을 스택 간
   참조로 받으므로 `cdk deploy --all` 한 번이면 된다. 떠 있는 환경에서는 다섯 값을 env로 고정한다
   (`AIPDS_INSTANCE_ROLE_ARN`, `AIPDS_VPC_ORIGIN_ID`, `AIPDS_ORIGIN_PRIVATE_DNS`,
@@ -157,6 +160,6 @@ npm test     # 자격증명 불필요 — 순수 함수 + 합성된 템플릿에
 | `preview-stack.assert.ts` | 프로토타입 경로만 HostingStack의 VPC 오리진으로 오리진에 닿는 것, 두 비밀 헤더, 인스턴스 롤의 프리뷰 시크릿 읽기, 인스턴스 쪽 리소스를 만들지 않는 것 |
 | `agent-creds-stack.assert.ts` | `AgentRole`은 인스턴스 롤만 AssumeRole할 수 있고, Bedrock 호출(과 Bedrock을 거친 Marketplace 구독) 말고는 아무것도 못 한다 |
 | `sandbox-stacks.assert.ts` | 두 배포 방식 — 새 환경은 참조, 고정하면 **HostingStack에 의존하지 않음** |
-| `instance-params.assert.ts` | 스택이 쓰는 SSM 파라미터 이름과 `aipds-harden`이 읽는 이름이 같은 것. 어긋나면 다른 테스트는 다 통과하고, 교체된 인스턴스가 격리를 끈 채 부팅한다 |
+| `instance-params.assert.ts` | `AipdsMcpStack`의 토큰 키(회전·RETAIN·암호화 컨텍스트 조건)와 `mcp/` 권한, 그리고 스택이 쓰는 SSM 파라미터 이름과 `aipds-harden`이 읽는 이름이 같은 것. 어긋나면 다른 테스트는 다 통과하고, 교체된 인스턴스가 격리를 끈 채 부팅한다 |
 | `deployed-tree.assert.ts` | `/opt/aipds`가 되는 트리에 있어야 할 것과 없어야 할 것 |
 | `deploy-source.assert.ts` | clone URL이 공개 HTTPS이고, 대상이 고정 커밋이 아니라 브랜치인 것 |

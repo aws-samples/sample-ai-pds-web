@@ -275,6 +275,32 @@ def test_disable_a_pm(env, client):
     assert ("set_enabled", PM_EMAIL, False) in env.calls
 
 
+def test_disabling_a_user_drops_their_mcp_tokens(env, client, monkeypatch):
+    """A refresh token must not outlive the account it was granted to."""
+    import asyncio
+    from aipds.mcp.registry import McpRegistry, ServerInput
+    from aipds.mcp.tokens import TokenRecord, TokenStore
+    from tests.fakes.in_memory_s3 import FakeS3Store
+    from tests.test_mcp_registry import FakeCipher
+
+    s3 = FakeS3Store()
+    reg = McpRegistry(s3, resolver=lambda h, p: ["8.8.8.8"])
+    tokens = TokenStore(s3, FakeCipher())
+    monkeypatch.setattr(app_module, "mcp_registry", lambda: reg)
+    monkeypatch.setattr(app_module, "mcp_token_store", lambda: tokens)
+    loop = asyncio.get_event_loop()
+    server = loop.run_until_complete(reg.create(ServerInput(
+        name="A", kind="atlassian", url="https://mcp.example.com/v2/mcp", tools=["getJiraIssue"]), by="a"))
+    record = TokenRecord(access_token="at", refresh_token="rt", expires_at=1.0, scope="s", connected_at="t")  # nosec B106 - fake token for a test, not a secret
+    loop.run_until_complete(tokens.put(server.id, PM_EMAIL, record))
+    loop.run_until_complete(tokens.put(server.id, ADMIN_EMAIL, record))
+
+    assert client.post(f"/admin/users/{PM_EMAIL}/disable").status_code == 204
+
+    assert loop.run_until_complete(tokens.get(server.id, PM_EMAIL)) is None
+    assert loop.run_until_complete(tokens.get(server.id, ADMIN_EMAIL)) is not None
+
+
 def test_cannot_disable_yourself(env, client):
     r = client.post(f"/admin/users/{ADMIN_EMAIL}/disable")
     assert r.status_code == 400

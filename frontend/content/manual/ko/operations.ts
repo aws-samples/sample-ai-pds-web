@@ -45,6 +45,7 @@ Bedrock의 Claude 모델은 계정에서 처음 호출될 때 AWS Marketplace �
 | \`AipdsPreviewStack\` | 프로토타입 프리뷰 전용 CloudFront ([프리뷰 공유하기](/manual#share)) |
 | \`AipdsAgentCredsStack\` | 샌드박스의 에이전트·프로토타입이 받는, Bedrock 호출만 되는 롤 ([샌드박스](/manual#sandbox)) |
 | \`AipdsUploadCorsStack\` | 인스턴스가 버킷 CORS에 자기 앱 주소를 유지하는 권한 — [프로젝트 가져오기](/manual#transfer-project)의 업로드가 이것으로 동작합니다 |
+| \`AipdsMcpStack\` | [외부 문서 연결](/manual#mcp-servers)의 사용자 토큰을 암호화하는 KMS 키와, 인스턴스가 그 키와 버킷의 \`mcp/\`를 쓰는 권한 |
 
 **15~20분** 걸립니다. \`cdk deploy\`가 끝난 뒤에도 EC2가 백엔드·프론트를 빌드하고 있을 수 있어
 **몇 분간 502가 나오는 것은 정상입니다.** 그 뒤 몇 분 안에 인스턴스가 샌드박스와 프리뷰 설정을
@@ -237,8 +238,8 @@ AMI가 고정되어 있지 않고 user-data가 템플릿의 일부라서, 인프
     },
     {
       kind: "md",
-      md: `그런 환경에서 인스턴스 쪽 세 스택(\`AipdsAgentCredsStack\`·\`AipdsPreviewStack\`·
-\`AipdsUploadCorsStack\`)만 갱신하려면 그 값을 환경변수로 고정해 HostingStack을 건드리지 않고
+      md: `그런 환경에서 인스턴스 쪽 네 스택(\`AipdsAgentCredsStack\`·\`AipdsPreviewStack\`·
+\`AipdsUploadCorsStack\`·\`AipdsMcpStack\`)만 갱신하려면 그 값을 환경변수로 고정해 HostingStack을 건드리지 않고
 배포합니다. 다섯 값은 모두 함께 주거나 모두 비워야 합니다 — VPC 오리진 ID와 인스턴스의 프라이빗 DNS
 이름은 HostingStack의 \`VpcOriginId\`·\`OriginPrivateDns\` 출력입니다.`,
     },
@@ -251,7 +252,7 @@ AMI가 고정되어 있지 않고 user-data가 템플릿의 일부라서, 인프
         "AIPDS_ORIGIN_PRIVATE_DNS=<OriginPrivateDns> \\",
         "AIPDS_ORIGIN_VERIFY_SECRET_ARN=<OriginVerifyHeader secret ARN> \\",
         "AIPDS_ARTIFACTS_BUCKET=<artifacts bucket name> \\",
-        "  npx cdk deploy --exclusively AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack \\",
+        "  npx cdk deploy --exclusively AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack AipdsMcpStack \\",
         "  --require-approval never",
       ],
     },
@@ -269,7 +270,10 @@ AMI가 고정되어 있지 않고 user-data가 템플릿의 일부라서, 인프
 
 HostingStack에 [종료 보호](/manual#hotfix)를 걸어 두었다면 삭제가 거부됩니다. 내리기 전에
 \`aws cloudformation update-termination-protection --stack-name AipdsHostingStack --no-enable-termination-protection\`
-으로 먼저 풉니다.`,
+으로 먼저 풉니다.
+
+[외부 문서 연결](/manual#mcp-servers)의 토큰을 암호화하는 **KMS 키는 삭제되지 않고 남습니다** — 지우면 저장된
+토큰을 영영 풀 수 없기 때문입니다. 완전히 정리하려면 KMS 콘솔에서 그 키의 삭제를 예약하세요(대기 기간 7~30일).`,
     },
     { kind: "heading", id: "troubleshooting", text: "문제 해결" },
     {
@@ -291,6 +295,9 @@ HostingStack에 [종료 보호](/manual#hotfix)를 걸어 두었다면 삭제가
 | 빌드 세션이 열려 있다며 호스팅 시작이나 내보내기가 거부됨 | 그 세션에서 AI가 아직 일하고 있거나 질문의 답을 기다리고 있습니다. 카드의 **세션 열기** 로 패널을 열어 빌드를 마치거나 **완료** 로 닫은 뒤 다시 시도하세요. AI가 멈춘 채 남은 세션은 거부하지 않고 닫은 뒤 진행합니다([빌드 세션](/manual#session)) |
 | AI가 작업하는 중에 새로고침했음 | 괜찮습니다. 워크스페이스가 열리면서 진행 중인 작업에 다시 붙고, 입력창은 작업이 끝날 때까지 잠깁니다. 다른 탭에서 같은 프로젝트를 열어도 같은 작업을 봅니다 |
 | 채팅 기록이 비어 보임 | 인스턴스가 교체된 뒤일 수 있습니다. 새로고침 후에도 비어 있으면 백엔드 로그를 봅니다 |
+| 외부 문서 가져오기 창이 *토큰 암호화 키가 설정되지 않음* 이라고 함 | 백엔드가 KMS 키와 앱 주소를 아직 받지 못했습니다. 둘 다 있으면 \`aipds-harden sync\`(2분마다)가 \`/aipds/mcp-kms-key-arn\`과 앱 주소를 백엔드에 넣고 재시작합니다. \`systemctl cat aipds-backend\`에 \`mcp.conf\`의 \`AIPDS_MCP_KMS_KEY_ID\`가 보여야 합니다 |
+| Atlassian 동의 화면에서 연결이 막힘 | 고객 조직이 AI 도구의 도메인을 제한하고 있습니다. 조직 관리자가 Atlassian Administration → Rovo → Rovo MCP server → Domain settings에 이 앱 주소를 추가해야 합니다 |
+| Confluence 페이지를 가져오면 *필요한 권한이 허용되지 않았습니다*, 또는 Confluence가 목록에 없음 | 동의할 때 Confluence 읽기 권한이 빠졌습니다. 조직의 Rovo MCP server → Permissions에서 Confluence **Read**가 켜져 있는지 확인한 뒤 다시 연결합니다 |
 | 특정 기능만 실패하고 화면에 원인이 없음 | 대개 IAM입니다. 백엔드 로그의 \`AccessDenied\`가 어떤 액션인지 알려 줍니다 |
 | SSH로 접속이 안 됨 | 의도된 설계입니다. SSH 포트가 없고 SSM만 열려 있습니다 |
 

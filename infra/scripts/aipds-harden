@@ -75,6 +75,7 @@ PARAM_APP_ORIGIN=/aipds/app-origin
 PARAM_AGENT_ROLE=/aipds/agent-role-arn
 PARAM_PREVIEW_ORIGIN=/aipds/preview-origin
 PARAM_PREVIEW_SECRET=/aipds/preview-secret-arn
+PARAM_MCP_KMS_KEY=/aipds/mcp-kms-key-arn
 HOLD=$CONF_DIR/hold
 SYNC_UNIT=aipds-harden-sync
 
@@ -231,6 +232,43 @@ sync_cors() {
   fi
 }
 
+# The backend's MCP import settings: the KMS key that seals users' tokens (AipdsMcpStack) and the app
+# origin the OAuth redirect URI is built on. Without both, users cannot connect -- there is no fallback.
+# With $1=1, restarts the backend when the value changed (only if it is up).
+sync_mcp() {
+  local restart=$1 key origin want file=$DROPIN/mcp.conf
+  key=$(get_param "$PARAM_MCP_KMS_KEY")
+  origin=$(get_param "$PARAM_APP_ORIGIN")
+  # An instance older than the app-origin parameter still knows its origin from its own frontend unit.
+  if [ -z "$origin" ]; then
+    origin=$(unit_env aipds-frontend APP_BASE_URL)
+    origin=${origin%/}
+  fi
+  if [ -z "$key" ] || [ -z "$origin" ]; then
+    echo "aipds-harden: no $PARAM_MCP_KMS_KEY or app origin — MCP connections stay unavailable" >&2
+    return 0
+  fi
+  # Both values go into a unit file the backend runs with -- one ARN and one origin, nothing else.
+  if ! [[ "$key" =~ ^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$ ]]; then
+    echo "aipds-harden: WARNING $PARAM_MCP_KMS_KEY '$key' is not a KMS key ARN — not applied" >&2
+    return 0
+  fi
+  if ! [[ "$origin" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+    echo "aipds-harden: WARNING app origin '$origin' is not an https origin — MCP settings not applied" >&2
+    return 0
+  fi
+  want=$(printf '[Service]\nEnvironment=AIPDS_MCP_KMS_KEY_ID=%s\nEnvironment=AIPDS_APP_ORIGIN=%s' "$key" "$origin")
+  [ "$(cat "$file" 2>/dev/null)" = "$want" ] && return 0
+  mkdir -p "$DROPIN"
+  printf '%s\n' "$want" > "$file"
+  chmod 644 "$file"
+  systemctl daemon-reload
+  echo "aipds-harden: mcp — key and app origin applied"
+  if [ "$restart" = 1 ] && systemctl is-active --quiet aipds-backend; then
+    restart_backend
+  fi
+}
+
 # Apply the values the stacks left. With $1=1, restart the backend when something changed (only if it is up).
 sync_apply() {
   local restart=$1
@@ -243,6 +281,8 @@ sync_apply() {
   # First: CORS reads the origin this applies.
   sync_app_origin "$restart"
   sync_cors
+  # Not sandbox state, so hold (below) does not keep it back.
+  sync_mcp "$restart"
   if [ -e "$HOLD" ]; then
     echo "aipds-harden: sync held ($HOLD — 'enable' or 'imds block' releases it)"
     return 0

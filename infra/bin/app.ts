@@ -58,5 +58,5 @@ const hosting = new AipdsHostingStack(app, 'AipdsHostingStack', {
 //
 //   AIPDS_INSTANCE_ROLE_ARN=<InstanceRole ARN> AIPDS_VPC_ORIGIN_ID=<VpcOriginId> \
 //   AIPDS_ORIGIN_PRIVATE_DNS=<OriginPrivateDns> AIPDS_ORIGIN_VERIFY_SECRET_ARN=<OriginVerifyHeader ARN> AIPDS_ARTIFACTS_BUCKET=<bucket> \
-//     npx cdk deploy AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack
+//     npx cdk deploy AipdsAgentCredsStack AipdsPreviewStack AipdsUploadCorsStack AipdsMcpStack
 addSandboxStacks(app, env, drill, hosting, pinnedFromEnv(process.env));

@@ -30,7 +30,7 @@ const ENV = { account: '123456789012', region: 'ap-northeast-2' };
 // pricing/* is the Bedrock price snapshot aipds-update refreshes (pricing/bedrock.json) — a
 // deployment-wide value, so it is outside the project prefix too.
 const BUCKET_PREFIXES = [
-  'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*',
+  'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*', 'mcp/*',
 ];
 
 /** Verify that object permissions (Get/Put/Delete) and list permissions (ListBucket)

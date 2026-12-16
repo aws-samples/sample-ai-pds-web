@@ -57,8 +57,13 @@ export const INVOKABLE_MODEL_ARNS = (account: string) => [
 // the backend log. It is kept outside projects/ so it does not mix with project data: it leaves
 // no room for restore_projects' scan or project deletion's delete_prefix to mistake its keys
 // for their own (backend/aipds/import_staging.py).
+// mcp/* holds the MCP servers an admin registered for document import (mcp/servers.json) and each
+// user's tokens for them, sealed with the MCP KMS key (mcp/tokens/). Deployment-wide, so outside
+// projects/ (backend/aipds/mcp/registry.py, backend/aipds/mcp/tokens.py). AipdsMcpStack grants the same
+// prefix to the instance role again, so a running environment gets it with the token key by deploying
+// that stack alone, without HostingStack (lib/aipds-mcp-stack.ts).
 const BACKEND_BUCKET_PREFIXES = [
-  'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*',
+  'projects/*', 'sessions/*', 'surveys/*', 'models/*', 'design/*', 'imports/*', 'pricing/*', 'mcp/*',
 ] as const;
 
 // When an Anthropic model is called **for the first time** in an account, Bedrock automatically creates an AWS Marketplace

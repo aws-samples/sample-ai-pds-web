@@ -146,6 +146,33 @@ already exist fall back to the default look the next time they are hosted.
 Every project reads this one file, English-language projects included — so **do not put instructions
 about on-screen text language in it** (the project's language setting decides that).`,
     },
+    { kind: "heading", id: "mcp-servers", text: "External documents (MCP)" },
+    {
+      kind: "md",
+      md: `Register an MCP server for a system such as Jira or Confluence on the **External documents** page,
+and users can pick documents in the Discovery workspace and import them as snapshots
+([Importing external documents](/manual#import-external)). The AI agent never reaches the MCP server — the backend
+fetches only the documents a user picked and stores them as attached files.
+
+- **Add server**: picking a kind (Atlassian for now) fills in the URL and tools. Only **read tools** used by import
+  can be turned on, and the permissions (scopes) users are asked for follow from the tools you pick. Write tools
+  cannot be picked, and the backend never calls them. The Jira comments tool (\`listJiraIssueComments\`) is
+  **optional** — turned off, issues are imported without their comments.
+- **Jira custom fields**: add up to 10 fields your teams use, such as acceptance criteria or story points, by id
+  (like \`customfield_10010\`) and label. Field ids differ per site; find them under Jira settings → Issues →
+  Custom fields.
+- **Turn on / off**: a new server is saved turned off. A server that is off is hidden from users and refuses
+  imports, but users' connections are kept, so turning it back on needs no new consent.
+- **Edit**: name and tools change at once. **Changing the URL ends every user's connection** — users consented to
+  the previous server, so their tokens are deleted rather than sent to the new address, and they connect again. If
+  you add tools, they need new permissions, so ask users to connect again.
+- **Delete**: removes every user's connection (token). Documents already imported stay in their projects.
+
+Each user connects with **their own account**, so the source system's permissions apply as they are. Tokens are
+stored encrypted with a KMS key, and disabling or deleting a user deletes that user's tokens. If the customer's
+Atlassian administrator restricts domains for AI tools, add this app's address to the Rovo MCP server's allowed
+domains, or connections are blocked.`,
+    },
     { kind: "heading", id: "token-usage", text: "Token usage" },
     {
       kind: "md",

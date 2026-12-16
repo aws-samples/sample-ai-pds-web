@@ -29,22 +29,32 @@ async def upload_file(pid: str, file: UploadFile, request: Request):
         upload = await asyncio.to_thread(prepare, file.filename or "", data)
     except ValueError as e:
         raise HTTPException(status_code=415, detail=str(e))
-    duplicate = await _same_upload(ws.runner, upload)
+    return await store_upload(ws.runner, upload)
+
+
+async def store_upload(runner, upload) -> dict:
+    """Write a prepared upload into the project and answer what the upload route answers.
+
+    Shared with MCP import (routes/mcp_import.py): a document fetched from Jira or Confluence
+    is stored exactly like a file the user attached -- same keys, same duplicate check, same
+    response -- so citations, the handoff package and export treat it the same way.
+    """
+    duplicate = await _same_upload(runner, upload)
     if duplicate is not None:
         return duplicate
     # No list-then-name step: the keys carry a fresh uuid, so there is no
     # window for two concurrent uploads to agree on one key. A False write is
     # impossible in practice for the same reason -- surfaced as a retryable
     # conflict rather than a silent overwrite.
-    if upload.original_key is not None and not await ws.runner.write_bytes_if_absent(
+    if upload.original_key is not None and not await runner.write_bytes_if_absent(
             upload.original_key, upload.original):
         raise HTTPException(status_code=409, detail="upload key already exists")
     # A data file's sheet CSVs go in before its profile: the profile is the file the mention
     # points at, so once it exists every path it names exists too.
     for key, content in upload.extras:
-        if not await ws.runner.write_file_if_absent(key, content):
+        if not await runner.write_file_if_absent(key, content):
             raise HTTPException(status_code=409, detail="upload key already exists")
-    if upload.text_key is not None and not await ws.runner.write_file_if_absent(
+    if upload.text_key is not None and not await runner.write_file_if_absent(
             upload.text_key, upload.text):
         raise HTTPException(status_code=409, detail="upload key already exists")
     # `path` is the file the agent should read first, and `original` is the original kept

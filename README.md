@@ -92,7 +92,7 @@ account workshop participants use to follow along while one person types.
 | Screen | What it does | Access |
 |---|---|---|
 | `/` | The projects you own or view (all of them for an admin), creation, export and import | logged in |
-| `/projects/{id}/workspace` | The Discovery conversation — live turns, question sheets, attachments, the generated-document drawer | project |
+| `/projects/{id}/workspace` | The Discovery conversation — live turns, question sheets, attachments (including Jira and Confluence imports), the generated-document drawer | project |
 | `/projects/{id}/dashboard` | Stage progress, artifacts, activity | project |
 | `/projects/{id}/review` | Document review and the approval gate | project |
 | `/projects/{id}/questions` | One question file, expanded to answer | project |
@@ -100,7 +100,8 @@ account workshop participants use to follow along while one person types.
 | `/projects/{id}/handoff` | The AI-DLC handoff — readiness, supplementary questions, and the package (vision document, decision ledger, start prompt) as a zip | project |
 | `/survey/{token}` | The anonymous validation survey | **public** (token) |
 | `/api/proto/{pid}/{slug}` | The built prototype, served **only on the preview domain** (`AipdsPreviewStack`). The share link plants the access cookie; without it, 404 is the correct answer | **public** (token cookie) |
-| `/admin/users` · `/admin/models` · `/admin/design` | Users and roles, the model catalog, the brand design profile | admin |
+| `/admin/users` · `/admin/models` · `/admin/design` · `/admin/mcp` | Users and roles, the model catalog, the brand design profile, MCP servers for document import | admin |
+| `/mcp/callback` | Where an MCP server's consent screen returns — finishes the connection with the user's own session | logged in |
 | `/manual` | The manual. It sits in front of the login so you can read what the tool does before you have an account | **public** |
 
 ---
@@ -158,6 +159,7 @@ npx cdk deploy --all --require-approval never \
 | `AipdsPreviewStack` | A separate CloudFront distribution that serves only prototypes |
 | `AipdsAgentCredsStack` | The Bedrock-only role the sandboxed agents and prototypes run with |
 | `AipdsUploadCorsStack` | Lets the instance keep its app origin in the bucket's CORS (project import uploads straight to S3) |
+| `AipdsMcpStack` | The KMS key that seals users' tokens for Jira and Confluence import (MCP) + the bucket's `mcp/` prefix |
 
 - **It takes 15–20 minutes**, and CloudFront may answer 502 for a few minutes after `cdk deploy`
   returns while the instance finishes its first build. A few minutes later the instance turns on the
@@ -322,7 +324,9 @@ against the CSV of individual responses.
   through links that open without an account. Do not put real personal or confidential data into a
   prototype or a survey.
 - Uploaded material is sent to the model. Upload only what the workshop needs; values that look like
-  credentials are redacted from the audit record, but nothing else is filtered.
+  credentials are redacted from the audit record, but nothing else is filtered. Documents imported from Jira or
+  Confluence are the same: only what a user picks is fetched, with that user's own permissions, but the content
+  reaches the model and the export and handoff package exactly like an upload.
 - Amazon Bedrock Guardrails are not configured. Add them if your use requires content filtering —
   for example, a prototype that calls Bedrock itself can pass a guardrail with its Converse calls.
 - The deployed roles invoke Claude through **global** cross-Region inference profiles, which can

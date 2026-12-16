@@ -176,6 +176,59 @@ def design_profile_store():
     return DesignProfileStore(design_root_s3_factory())
 
 
+def mcp_registry():
+    """McpRegistry factory (monkeypatchable in tests). Without a bucket the registry is empty
+    and read-only, the same degradation as design_profile_store()."""
+    from aipds.mcp.registry import McpRegistry
+    if not durable_projects_enabled():
+        return McpRegistry(None)
+    return McpRegistry(design_root_s3_factory())
+
+
+def mcp_token_store():
+    """TokenStore factory (monkeypatchable in tests).
+
+    Tokens are stored only with both a bucket and a KMS key (`AIPDS_MCP_KMS_KEY_ID`). Missing
+    either, users cannot connect -- there is no unencrypted fallback, not even locally.
+    """
+    from aipds.mcp.tokens import KmsCipher, TokenStore
+    key_id = os.environ.get("AIPDS_MCP_KMS_KEY_ID", "")
+    if not durable_projects_enabled() or not key_id:
+        return TokenStore(None, None)
+    region = os.environ.get("AIPDS_S3_REGION", "ap-northeast-2")
+    return TokenStore(design_root_s3_factory(), KmsCipher(key_id, kms_client(region)))
+
+
+_mcp_oauth = None
+
+
+def mcp_oauth():
+    """The OAuthManager, one per process: pending authorizations live in it between the connect
+    request and the callback (monkeypatchable in tests).
+
+    `AIPDS_APP_ORIGIN` is the app's public origin; the OAuth redirect URI is built on it and
+    registered with each MCP server. It must be the origin users' browsers use (CloudFront), not
+    the backend's.
+    """
+    global _mcp_oauth
+    if _mcp_oauth is None:
+        from aipds.mcp.oauth import OAuthManager
+        _mcp_oauth = OAuthManager(mcp_registry(), mcp_token_store(),
+                                  app_origin=os.environ.get("AIPDS_APP_ORIGIN", "http://localhost:3000"))
+    return _mcp_oauth
+
+
+def mcp_http_factory():
+    """The httpx client factory MCP calls use (monkeypatchable in tests)."""
+    from aipds.mcp.client import default_http
+    return default_http
+
+
+@functools.lru_cache(maxsize=None)
+def kms_client(region: str):
+    return boto3.client("kms", region_name=region)
+
+
 def model_catalog():
     """ModelCatalog factory (monkeypatchable in tests).
 
@@ -928,6 +981,8 @@ app.include_router(history.router, dependencies=_PROJECT_AUTH)
 
 from aipds.routes import uploads  # noqa: E402
 app.include_router(uploads.router, dependencies=_PROJECT_AUTH)
+from aipds.routes import mcp_import  # noqa: E402
+app.include_router(mcp_import.router, dependencies=_PROJECT_AUTH)
 
 from aipds.routes import work_context as work_context_routes  # noqa: E402
 app.include_router(work_context_routes.router, dependencies=_PROJECT_AUTH)
@@ -952,6 +1007,11 @@ app.include_router(models_routes.admin_router, dependencies=_AUTH)
 
 from aipds.routes import design as design_routes  # noqa: E402
 app.include_router(design_routes.admin_router, dependencies=_AUTH)
+
+from aipds.routes import mcp as mcp_routes  # noqa: E402
+app.include_router(mcp_routes.router, dependencies=_AUTH)
+from aipds.routes import mcp_admin as mcp_admin_routes  # noqa: E402
+app.include_router(mcp_admin_routes.admin_router, dependencies=_AUTH)
 
 from aipds.routes import usage as usage_routes  # noqa: E402
 app.include_router(usage_routes.admin_router, dependencies=_AUTH)

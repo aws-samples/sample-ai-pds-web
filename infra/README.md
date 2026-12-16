@@ -16,11 +16,12 @@ break silently, with no error, when someone misses them.
 | `AipdsPreviewStack` | The preview-only CloudFront distribution |
 | `AipdsAgentCredsStack` | The Bedrock-only `AgentRole` for sandboxed processes |
 | `AipdsUploadCorsStack` | The instance role's permission to read and write the bucket's CORS |
+| `AipdsMcpStack` | The MCP document import token key (rotation, RETAIN) + the instance role's use of it and of the bucket's `mcp/` prefix |
 
 The **first three** reference each other (`bin/app.ts` passes the bucket and User Pool into the hosting
 stack), so they deploy together with `--all` and CDK decides the order.
 
-The **last three** exist because of one fact: **a HostingStack deploy can replace the EC2 instance.**
+The **last four** exist because of one fact: **a HostingStack deploy can replace the EC2 instance.**
 The AMI is not pinned (`latestAmazonLinux2023()`) and user-data is part of the template
 (`userDataCausesReplacement`), so anything that changes HostingStack risks a new instance. Features
 the instance turns on after boot therefore live in separate stacks that only *reference* what
@@ -32,7 +33,10 @@ HostingStack created (the instance role, the origin secret, the VPC origin) and 
   them at run time — `aipds-harden sync` at boot and every 2 minutes after. A missing parameter leaves
   the feature off; it never turns a running one off. HostingStack's own app origin (the frontend's
   `APP_BASE_URL`) comes the same way: its distribution reaches the instance through a VPC origin, so the
-  instance's user-data cannot reference the distribution.
+  instance's user-data cannot reference the distribution. The ARN of `AipdsMcpStack`'s token key
+  (`/aipds/mcp-kms-key-arn`) comes the same way; `aipds-harden` writes it with the app origin
+  into a backend drop-in (`mcp.conf`) as `AIPDS_MCP_KMS_KEY_ID` and `AIPDS_APP_ORIGIN`. The key outlives
+  the stack (RETAIN).
 - **Two ways to deploy them** (`lib/sandbox-stacks.ts`). In a new environment they take HostingStack's
   values as cross-stack references, so one `cdk deploy --all` does everything. In a running
   environment the five values are pinned with env (`AIPDS_INSTANCE_ROLE_ARN`, `AIPDS_VPC_ORIGIN_ID`,
@@ -167,6 +171,6 @@ npm test     # no credentials needed — pure functions + assertions on the synt
 | `preview-stack.assert.ts` | Only prototype paths reach the origin, through HostingStack's VPC origin, both secret headers are attached, the instance role can read the preview secret, and no instance-side resource is created |
 | `agent-creds-stack.assert.ts` | `AgentRole` is assumable only by the instance role and can do nothing but invoke Bedrock (plus the Marketplace subscription through Bedrock) |
 | `sandbox-stacks.assert.ts` | The two deploy modes — references in a new environment, **no dependency on HostingStack** when pinned |
-| `instance-params.assert.ts` | The SSM parameter names the stacks write match the ones `aipds-harden` reads. A mismatch passes every other test and boots a replaced instance with isolation off |
+| `instance-params.assert.ts` | `AipdsMcpStack`'s token key (rotation, RETAIN, encryption-context condition) and `mcp/` grant, and that the SSM parameter names the stacks write match the ones `aipds-harden` reads. A mismatch passes every other test and boots a replaced instance with isolation off |
 | `deployed-tree.assert.ts` | What must and must not be in the tree that becomes `/opt/aipds` |
 | `deploy-source.assert.ts` | The clone URL is public HTTPS, and the target is a branch, not a pinned commit |
