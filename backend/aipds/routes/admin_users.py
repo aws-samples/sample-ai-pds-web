@@ -253,6 +253,18 @@ async def change_role(username: str, body: RoleBody,
     return {"username": username, "role": body.role}
 
 
+async def _drop_mcp_tokens(username: str) -> None:
+    """A disabled or deleted account keeps no MCP token: a refresh token would otherwise keep
+    working for whoever holds the account name next. Best effort -- a failure is logged and
+    does not undo the account change (the token is unusable without a login anyway)."""
+    import aipds.app as app_module
+    try:
+        servers = await app_module.mcp_registry().list()
+        await app_module.mcp_token_store().delete_user(username, [s.id for s in servers])
+    except Exception:
+        _log.exception("could not drop the MCP tokens of %s", username)
+
+
 @router.post("/users/{username}/disable", status_code=204)
 async def disable_user(username: str, me: Principal = Depends(require_admin)):
     cognito = _admin()
@@ -262,6 +274,7 @@ async def disable_user(username: str, me: Principal = Depends(require_admin)):
     except CognitoError as exc:
         raise _http_error(exc) from exc
     _end_sessions(username)
+    await _drop_mcp_tokens(username)
     return Response(status_code=204)
 
 
@@ -295,6 +308,7 @@ async def delete_user(username: str, me: Principal = Depends(require_admin)):
     except CognitoError as exc:
         raise _http_error(exc) from exc
     _end_sessions(username)
+    await _drop_mcp_tokens(username)
     return Response(status_code=204)
 
 

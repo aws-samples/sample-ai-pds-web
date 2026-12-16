@@ -176,6 +176,34 @@ def design_profile_store():
     return DesignProfileStore(design_root_s3_factory())
 
 
+def mcp_registry():
+    """McpRegistry factory (monkeypatchable in tests). Without a bucket the registry is empty
+    and read-only, the same degradation as design_profile_store()."""
+    from aipds.mcp.registry import McpRegistry
+    if not durable_projects_enabled():
+        return McpRegistry(None)
+    return McpRegistry(design_root_s3_factory())
+
+
+def mcp_token_store():
+    """TokenStore factory (monkeypatchable in tests).
+
+    Tokens are stored only with both a bucket and a KMS key (`AIPDS_MCP_KMS_KEY_ID`). Missing
+    either, users cannot connect -- there is no unencrypted fallback, not even locally.
+    """
+    from aipds.mcp.tokens import KmsCipher, TokenStore
+    key_id = os.environ.get("AIPDS_MCP_KMS_KEY_ID", "")
+    if not durable_projects_enabled() or not key_id:
+        return TokenStore(None, None)
+    region = os.environ.get("AIPDS_S3_REGION", "ap-northeast-2")
+    return TokenStore(design_root_s3_factory(), KmsCipher(key_id, kms_client(region)))
+
+
+@functools.lru_cache(maxsize=None)
+def kms_client(region: str):
+    return boto3.client("kms", region_name=region)
+
+
 def model_catalog():
     """ModelCatalog factory (monkeypatchable in tests).
 
@@ -952,6 +980,9 @@ app.include_router(models_routes.admin_router, dependencies=_AUTH)
 
 from aipds.routes import design as design_routes  # noqa: E402
 app.include_router(design_routes.admin_router, dependencies=_AUTH)
+
+from aipds.routes import mcp_admin as mcp_admin_routes  # noqa: E402
+app.include_router(mcp_admin_routes.admin_router, dependencies=_AUTH)
 
 from aipds.routes import usage as usage_routes  # noqa: E402
 app.include_router(usage_routes.admin_router, dependencies=_AUTH)
