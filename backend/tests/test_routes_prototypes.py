@@ -1669,17 +1669,41 @@ def test_while_a_start_is_under_way_the_status_says_so(proto_env, monkeypatch):
     assert body["state"] == "building"
 
 
-def test_host_start_409_while_a_build_session_is_live(proto_env, monkeypatch):
+@pytest.mark.parametrize("status", ["starting", "building", "waiting_input"])
+def test_host_start_409_while_a_build_session_is_working(proto_env, status):
     """Hosting used to wipe and re-download the directory; now it serves the
-    build directory in place, so starting it under a live build must be
-    refused rather than racing the agent."""
+    build directory in place, so starting it under a working build must be
+    refused rather than racing the agent. The card shows "세션 열기" (open
+    session) in exactly these states, so the 409's advice is reachable."""
+    _seed_spec(proto_env["s3"])
+    session = FakePrototypeSession()
+    session.status = status
+    app_module.proto_sessions[(PID, SLUG)] = session
+
+    resp = client.post(f"/projects/{PID}/prototypes/{SLUG}/host")
+
+    assert resp.status_code == 409
+    assert session.closed is False
+
+
+def test_host_start_closes_an_idle_session_instead_of_refusing(proto_env, monkeypatch):
+    """The browser was closed mid-modification: the turn ended without a completion
+    declaration, so the session sits in `ready`. The card shows "수정하기" (modify) for
+    that state, so a 409 telling the user to press "세션 열기" (open session) was a dead
+    end for 30 minutes. Nothing writes the tree with no turn running, so close it."""
     _seed_spec(proto_env["s3"])
     session = FakePrototypeSession()
     _install_session_factory(monkeypatch, session)
     client.post(f"/projects/{PID}/prototypes/{SLUG}/session")
+    assert session.status == "ready"
 
     resp = client.post(f"/projects/{PID}/prototypes/{SLUG}/host")
-    assert resp.status_code == 409
+
+    assert resp.status_code == 202
+    assert session.closed is True
+    assert (PID, SLUG) not in app_module.proto_sessions
+    # The slot came back with the close, so a new modify session can open.
+    assert client.post(f"/projects/{PID}/prototypes/{SLUG}/session").status_code == 202
 
 
 # ---- hosting: brand refresh right before the rebuild ----
@@ -1691,10 +1715,9 @@ def test_host_start_409_while_a_build_session_is_live(proto_env, monkeypatch):
 # a single line of code.
 #
 # Why "hosting mid-build" does not break this discipline: as
-# test_host_start_409_while_a_build_session_is_live just above proves,
-# `_live_session` (which treats a session as alive when session.status is outside
-# _DEAD_STATUSES) already blocks hosting start with 409 for every live session --
-# all of starting/building/waiting_input/ready -- (routes/prototypes.py:590-593).
+# test_host_start_409_while_a_build_session_is_working just above proves,
+# `_blocking_session` already blocks hosting start with 409 for every working
+# session -- starting/building/waiting_input -- and closes an idle `ready` one first.
 # So this task needs no separate "skip the refresh during a build" condition: a
 # prototype that is building never gets this far in the first place.
 

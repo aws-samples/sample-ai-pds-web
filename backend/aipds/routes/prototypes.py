@@ -191,6 +191,34 @@ def _live_session(pid: str, slug: str):
     return session
 
 
+async def _blocking_session(pid: str, slug: str):
+    """The session that must still block hosting or export, after closing one that is idle.
+
+    **Why an idle session is closed here instead of refused.** A session whose turn ended
+    without a completion declaration sits in `ready` -- typically the user closed the
+    browser mid-modification. The card reads that state as not open (`session_open`
+    follows _WORKING_STATUSES), so it shows "수정하기" (modify) and "built", while
+    `_live_session` still counted it: hosting answered 409 telling the user to press a
+    "세션 열기" (open session) button the card did not show, until the 30-minute idle
+    timer closed it.
+
+    Nothing writes the build tree in that state -- no turn is running -- so the race the
+    409 guards against cannot happen. close() snapshots the tree and releases the slot but
+    keeps the context, so the next "수정하기" resumes the same conversation. `starting`,
+    `building` and `waiting_input` (a question awaiting an answer) still block: the card
+    shows "세션 열기" for those, and closing would cut off live work.
+    """
+    import aipds.app as app_module
+    session = _live_session(pid, slug)
+    if (session is not None and session.status == "ready"
+            and session.turns.current() is None):
+        await session.close()
+        if app_module.proto_sessions.get((pid, slug)) is session:
+            del app_module.proto_sessions[(pid, slug)]
+        return None
+    return session
+
+
 def _require_session(pid: str, slug: str):
     session = _live_session(pid, slug)
     if session is None:
@@ -1267,7 +1295,7 @@ async def start_host(pid: str, slug: str, background: BackgroundTasks):
     _require_registered(pid)
     # Hosting serves the build directory IN PLACE now, so starting it under a
     # live build session would race the agent writing into that same tree.
-    if _live_session(pid, slug) is not None:
+    if await _blocking_session(pid, slug) is not None:
         raise HTTPException(
             status_code=409,
             detail=ec.BUILD_SESSION_ACTIVE)

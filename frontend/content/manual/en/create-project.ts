@@ -82,9 +82,11 @@ together with the responses collected.
     {
       kind: "callout",
       tone: "warn",
-      md: `**A project cannot be exported while a prototype build session is open.** Capturing the
+      md: `**A project cannot be exported while a prototype build is in progress.** Capturing the
 middle of the AI writing code gives you half a file. The message says where to go: in the project's
-**Prototypes** tab, press **Open session** on that card, then **Done** to close it, and export again.`,
+**Prototypes** tab, press **Open session** on that card, then let the build finish or press **Done**
+to close it, and export again. A session the AI has stopped working in does not block the export; it
+is closed when you export.`,
     },
     {
       kind: "md",

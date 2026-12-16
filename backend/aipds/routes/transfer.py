@@ -94,14 +94,15 @@ async def export_project(pid: str):
     """
     import aipds.app as app_module
     from aipds.proto import layout as proto_layout
-    from aipds.routes.prototypes import _live_session
+    from aipds.routes.prototypes import _blocking_session
 
     if not app_module.registry.is_registered(pid):
         raise HTTPException(status_code=404, detail="unknown project")
 
     s3 = app_module.s3_store_factory(pid)
     for slug in proto_layout.discover(await s3.list(proto_layout.DISCOVERY_PREFIX)):
-        if _live_session(pid, slug) is not None:
+        # An idle session (turn over, no completion declared) is closed rather than refused.
+        if await _blocking_session(pid, slug) is not None:
             raise HTTPException(status_code=409,
                                 detail=ec.BUILD_SESSION_ACTIVE)
 
