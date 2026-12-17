@@ -14,8 +14,8 @@ import { WelcomeCard } from "@/components/workspace/WelcomeCard";
 import { WorkContextModal } from "@/components/workspace/WorkContextModal";
 import { AttachmentChips } from "@/components/workspace/AttachmentChips";
 import { AttachFilesModal } from "@/components/workspace/AttachFilesModal";
-import { ImportDocumentsModal, MCP_IMPORT_QUERY } from "@/components/workspace/ImportDocumentsModal";
-import { listMcpServers, type McpImportResult } from "@/lib/api/mcp";
+import { ImportDocumentsModal, MCP_IMPORT_QUERY, importKindFromQuery } from "@/components/workspace/ImportDocumentsModal";
+import { listMcpServers, type McpCapability, type McpImportResult } from "@/lib/api/mcp";
 import { QuestionForm } from "@/components/questions/QuestionForm";
 import { HandoffReadyBanner } from "@/components/handoff/HandoffReadyBanner";
 import { getState, uploadFile } from "@/lib/api/client";
@@ -142,24 +142,29 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
   // Informational, not an error: a repeated upload reused the earlier copy.
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
-  // MCP document import (components/workspace/ImportDocumentsModal.tsx). The entry point shows only
-  // when an admin turned a server on, so deployments without one see the attach modal unchanged.
-  const [importOpen, setImportOpen] = useState(false);
-  const [mcpOffered, setMcpOffered] = useState(false);
+  // MCP document import (components/workspace/ImportDocumentsModal.tsx). The attach modal shows one
+  // entry per kind (Jira, Confluence) the servers an admin turned on offer, so deployments without one
+  // see it unchanged. `importKind` is the open import's kind, null when closed.
+  const [importKind, setImportKind] = useState<McpCapability | null>(null);
+  const [mcpKinds, setMcpKinds] = useState<McpCapability[]>([]);
   useEffect(() => {
     if (readOnly) return;
-    listMcpServers().then((l) => setMcpOffered(l.servers.length > 0)).catch(() => setMcpOffered(false));
+    listMcpServers().then((l) => {
+      const offered = new Set(l.servers.flatMap((s) => s.capabilities));
+      setMcpKinds((["jira", "confluence"] as const).filter((k) => offered.has(k)));
+    }).catch(() => setMcpKinds([]));
   }, [readOnly]);
-  // Back from the consent screen (?mcpImport=1, set by the modal): reopen it, then clean the URL the
-  // same way ?draft= is cleaned below.
+  // Back from the consent screen (?mcpImport=<kind>, set by the modal): reopen it, then clean the URL
+  // the same way ?draft= is cleaned below.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get(MCP_IMPORT_QUERY)) {
-      setImportOpen(true);
+    const back = new URLSearchParams(window.location.search).get(MCP_IMPORT_QUERY);
+    if (back) {
+      setImportKind(importKindFromQuery(back));
       window.history.replaceState(null, "", `/projects/${projectId}/workspace`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const closeImport = useCallback(() => setImportOpen(false), []);
+  const closeImport = useCallback(() => setImportKind(null), []);
   // Work context (lib/api/workContext.ts) — optional input for the solution-form decision.
   const [workContextOpen, setWorkContextOpen] = useState(false);
   const closeWorkContext = useCallback(() => setWorkContextOpen(false), []);
@@ -515,10 +520,12 @@ export default function WorkspacePage({ params }: { params: Promise<{ projectId:
 
       {attachOpen && (
         <AttachFilesModal onClose={closeAttach} onUpload={attach}
-                          onOpenImport={mcpOffered ? () => { setAttachOpen(false); setImportOpen(true); } : undefined} />
+                          importKinds={mcpKinds}
+                          onOpenImport={(kind) => { setAttachOpen(false); setImportKind(kind); }} />
       )}
-      {importOpen && (
-        <ImportDocumentsModal projectId={projectId} onClose={closeImport} onImported={attachImported} />
+      {importKind && (
+        <ImportDocumentsModal projectId={projectId} kind={importKind} onClose={closeImport}
+                              onImported={attachImported} />
       )}
       {workContextOpen && (
         <WorkContextModal projectId={projectId} onClose={closeWorkContext} onAttach={attach}

@@ -178,13 +178,13 @@ with the answers, so answering "I will attach the data" needs no separate chat m
     {
       kind: "md",
       md: `When your administrator has turned on an external document server, the attach dialog shows
-**Import from Jira or Confluence**. You pick Confluence pages and Jira issues directly instead of downloading and
-uploading files.
+**Import from Jira** and **Import from Confluence** (only the ones the server offers). You pick Jira issues and
+Confluence pages directly instead of downloading and uploading files.
 
 1. The first time, press **Connect**, sign in with **your own account** and allow read access. When you come back,
    the import dialog opens again.
-2. Pick a kind (Confluence pages, Jira issues) and search. An empty search lists recent documents; a page URL or an
-   issue key (\`ABC-123\`) finds just that document.
+2. Search. An empty search lists recent documents; a page URL or an issue key (\`ABC-123\`) finds just that
+   document.
 3. Tick the documents you need (up to 10 at a time) and press **Import**; they are attached as chips.
 
 An imported document is **a copy of its content as it is now (a snapshot)**. It starts with its source, URL and

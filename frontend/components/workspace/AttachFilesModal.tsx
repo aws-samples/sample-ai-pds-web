@@ -2,6 +2,7 @@
 // frontend/components/workspace/AttachFilesModal.tsx
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n/provider";
+import type { McpCapability } from "@/lib/api/mcp";
 import {
   WORKSPACE_UPLOAD_RULES, uploadProblemText, type UploadProblem, type UploadRules,
 } from "@/lib/uploads";
@@ -18,10 +19,14 @@ type Row = { id: number; name: string; problem: UploadProblem | null; done: bool
  *
  * The look and the closing rules (backdrop click, Escape) follow ImportProjectButton's modal.
  */
-export function AttachFilesModal({ onClose, onUpload, onOpenImport, rules = WORKSPACE_UPLOAD_RULES }: {
+export function AttachFilesModal({
+  onClose, onUpload, onOpenImport, importKinds = [], rules = WORKSPACE_UPLOAD_RULES,
+}: {
   onClose: () => void;
-  /** Present when an MCP server is on: opens the Jira/Confluence import instead of picking files. */
-  onOpenImport?: () => void;
+  /** Opens the Jira or Confluence import instead of picking files. */
+  onOpenImport?: (kind: McpCapability) => void;
+  /** The kinds the servers an admin turned on can import — one button each. Empty hides them. */
+  importKinds?: McpCapability[];
   /** What this entry point accepts and how it is explained — the build chat takes only images
    *  and Markdown (lib/uploads.ts BUILD_ATTACH_RULES). */
   rules?: UploadRules;
@@ -154,14 +159,19 @@ export function AttachFilesModal({ onClose, onUpload, onOpenImport, rules = WORK
         )}
 
         <div className="mt-5 flex items-center justify-between gap-2">
-          {onOpenImport ? (
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
-            >
-              {t("mcp.importOpen")}
-            </button>
+          {onOpenImport && importKinds.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {importKinds.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => onOpenImport(kind)}
+                  className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                >
+                  {t(kind === "jira" ? "mcp.importOpenJira" : "mcp.importOpenConfluence")}
+                </button>
+              ))}
+            </div>
           ) : <span />}
           <button
             type="button"
