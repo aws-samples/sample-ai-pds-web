@@ -299,7 +299,7 @@ def split_reply(text: str) -> tuple[dict, str]:
 
 def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Closed],
             material: Mapping[str, str], ledger: str, lab: Mapping,
-            release_only: frozenset[str] = frozenset()) -> Record:
+            release_only: Mapping[str, str] | None = None) -> Record:
     """Checks the model's classification and builds the table's rows. Nothing the model says is taken without its grounds:
     a candidate it does not place stays as a conservative row, a closing reason that does not hold reopens it, and an addition whose
     quote is not in the named file is dropped."""
@@ -378,11 +378,15 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
                 **derive(lab["blocks"]["this"], how, "—", lab["impact"]["na"], lab),
                 checking=c.checking, source=c.source, quote=c.quote, file=c.file))
 
-    # The PM moved these facts to obtain to before release (supplement.OpenAnswer.release_only): that call stands over the
-    # model's classification. Only for facts to obtain — a PM decision stays where the model put it.
+    # The PM moved these facts to obtain to before release (supplement.OpenAnswer.release_only), with what this build uses
+    # meanwhile: that call stands over the model's classification, and the PM's words are the row's "meanwhile". Only for facts
+    # to obtain — a PM decision stays where the model put it.
+    moved = release_only or {}
     for row in rows:
-        if supplement_mod.open_key(row.question) in release_only and row.who == lab["external"]:
-            for name, value in derive(lab["blocks"]["release"], row.how, row.until, row.impact, lab).items():
+        key = supplement_mod.open_key(row.question)
+        if key in moved and row.who == lab["external"]:
+            until = f"{lab['pm']}: {moved[key]}" if moved[key] else row.until
+            for name, value in derive(lab["blocks"]["release"], row.how, until, row.impact, lab).items():
                 setattr(row, name, value)
 
     number = 0

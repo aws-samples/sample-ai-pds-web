@@ -2042,7 +2042,8 @@ def test_start_conditions_come_from_the_judgment_and_the_facts_to_obtain():
     record = supplement.Supplement(
         gate=supplement.Gate(decision="check_first"),
         open_answers={k1: supplement.OpenAnswer(question="정답 표본은 언제 받나?", text="", pending_with="데이터팀"),
-                      k2: supplement.OpenAnswer(question="사진을 밖으로 보내도 되나?", text="", release_only=True)})
+                      k2: supplement.OpenAnswer(question="사진을 밖으로 보내도 되나?", text="", release_only=True,
+                                                meanwhile="내부 시험 사진만")})
     start = package.start_conditions(record, table, "ko")
     # Being checked is still open, with who checks it; moved to before release is no longer this build's.
     assert [(c.id, c.checking) for c in start.conditions] == [("O-01", "데이터팀")]

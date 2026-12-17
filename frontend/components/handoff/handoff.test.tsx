@@ -247,9 +247,13 @@ describe("SupplementForm", () => {
     expect(within(card).getByText("사진을 밖으로 보내도 되나?")).toBeInTheDocument();
     expect(within(card).getByText(/확인 중: 법무팀/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /^출시 전까지만 필요/ }));
+    // What this build uses meanwhile is required with it.
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: /그동안 이번 빌드는/ }), "내부 시험 사진만 쓴다");
     await userEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(onSave.mock.calls[0][0].open_answers["open:hhhhhhhhhhhh"]).toEqual(
-      { question: "사진을 밖으로 보내도 되나?", text: "", unknown: false, pending_with: "", release_only: true });
+      { question: "사진을 밖으로 보내도 되나?", text: "", unknown: false, pending_with: "", release_only: true,
+        meanwhile: "내부 시험 사진만 쓴다" });
   });
 
   it("reviews the increment plan once a package exists", async () => {

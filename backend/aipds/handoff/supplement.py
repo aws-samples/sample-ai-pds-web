@@ -107,6 +107,10 @@ class OpenAnswer(Answer):
     #: release, not before this build starts. The model classifies what a question blocks; this is the PM's call over it, and
     #: the next build's table follows it (open_rows.resolve). Only for facts to obtain: a PM decision is answered, not moved.
     release_only: bool = False
+    #: What this build uses meanwhile, when the fact is needed only before release — required with it. Observed (an AI-DLC
+    #: review of a package built so): the PM moved the real category taxonomy to before release, and nothing said what this
+    #: build runs on; the run would have guessed or made a taxonomy up.
+    meanwhile: str = Field(default="", max_length=MAX_ANSWER_CHARS)
 
 
 #: The PM's handoff judgment — the gate vision.md's Handoff Status states before anything else. Observed (twenty workshop
@@ -173,6 +177,7 @@ class OpenAnswerIn(AnswerIn):
     question: str = Field(max_length=MAX_QUESTION_CHARS)
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
     release_only: bool = False
+    meanwhile: str = Field(default="", max_length=MAX_ANSWER_CHARS)
 
 
 class GateIn(BaseModel):
@@ -355,6 +360,8 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
         raise InvalidSupplement(f"malformed open-question keys: {bad_open}")
     if update.gate is not None and update.gate.decision == "anyway" and not update.gate.reason.strip():
         raise InvalidSupplement("handing off anyway needs a reason")
+    if any(a.release_only and not a.meanwhile.strip() for a in update.open_answers.values()):
+        raise InvalidSupplement("needed only before release needs what this build uses meanwhile")
     stamp = now or _now()
     answers: dict[str, Answer] = {}
     for qid, given in update.answers.items():
@@ -369,10 +376,11 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
             kept = {"text": "", "unknown": False, "pending_with": pending,
                     "updated_at": old.updated_at if old is not None and old.release_only else stamp}
         if kept is not None:
-            if old is not None and old.release_only != given.release_only:
+            meanwhile = given.meanwhile.strip() if given.release_only else ""
+            if old is not None and (old.release_only != given.release_only or old.meanwhile != meanwhile):
                 kept["updated_at"] = stamp
             open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), release_only=given.release_only,
-                                           **kept)
+                                           meanwhile=meanwhile, **kept)
     return Supplement(answers=answers, open_answers=open_answers,
                       gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp),
                       context=_context(previous.context, update.context, stamp))

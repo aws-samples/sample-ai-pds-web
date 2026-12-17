@@ -262,3 +262,19 @@ def test_unanswered_non_functional_needs_become_a_candidate(always_asked):
     unknown = supplement.Supplement(answers={"constraints.nfr": supplement.Answer(text="", unknown=True, updated_at="t")})
     candidates, _ = open_rows.collect(assess(A1, {}), unknown, {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
     assert [c.source for c in candidates if c.kind == "topic"] == [HANDOFF]
+
+
+
+def test_a_fact_the_pm_moved_to_before_release_carries_what_this_build_uses_meanwhile():
+    """The PM's call stands over the model's classification, and what this build runs on meanwhile is the PM's words."""
+    question = "실제 카테고리 체계는 언제 받나?"
+    candidate = open_rows.Candidate(key="handoff:t", kind="handoff", text=question, question=question, source=HANDOFF)
+    reply = {"questions": [{"id": "O-01", "from": "C1", "question": question, "blocks": "이번 빌드", "how": "데이터 수령",
+                            "until": "없음", "impact": "재설계"}]}
+    moved = {supplement.open_key(question): "모의 체계를 설정으로 두고 쓴다"}
+    row = open_rows.resolve(reply, [candidate], [], MATERIAL, LEDGER, LAB, release_only=moved).rows[0]
+    assert (row.blocks, row.until, row.when) == ("출시", "PM: 모의 체계를 설정으로 두고 쓴다", "빌드 중")
+    # A PM decision is answered, not moved.
+    reply["questions"][0]["how"] = "PM 결정"
+    row = open_rows.resolve(reply, [candidate], [], MATERIAL, LEDGER, LAB, release_only=moved).rows[0]
+    assert row.blocks == "이번 빌드"

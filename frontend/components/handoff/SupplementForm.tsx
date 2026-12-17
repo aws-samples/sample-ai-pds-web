@@ -30,7 +30,7 @@ import { sectionLabel } from "./ReadinessPanel";
 /** `custom` is screen state — "직접 입력" was chosen on a question with options. It is not saved.
  *  `pending_with` is the "who is confirming it" of an external-confirmation question. */
 type Draft = Record<string, { text: string; unknown: boolean; custom?: boolean; pending_with?: string;
-                              release_only?: boolean }>;
+                              release_only?: boolean; meanwhile?: string }>;
 
 function initialDraft(view: SupplementView): Draft {
   const out: Draft = {};
@@ -41,7 +41,8 @@ function initialDraft(view: SupplementView): Draft {
     const text = q.answer?.text ?? "";
     out[q.key] = { text, unknown: q.answer?.unknown ?? false,
                    custom: !!text && !q.options.some((o) => o.text === text),
-                   pending_with: q.answer?.pending_with ?? "", release_only: q.answer?.release_only ?? false };
+                   pending_with: q.answer?.pending_with ?? "", release_only: q.answer?.release_only ?? false,
+                   meanwhile: q.answer?.meanwhile ?? "" };
   }
   return out;
 }
@@ -79,7 +80,8 @@ export function toUpdate(view: SupplementView, draft: Draft,
     const d = draft[q.key];
     if (filled(d)) {
       open_answers[q.key] = { question: q.question, text: d.text, unknown: d.unknown,
-                              pending_with: d.pending_with ?? "", ...(d.release_only ? { release_only: true } : {}) };
+                              pending_with: d.pending_with ?? "",
+                              ...(d.release_only ? { release_only: true, meanwhile: (d.meanwhile ?? "").trim() } : {}) };
     }
   }
   return {
@@ -116,6 +118,8 @@ export function SupplementForm({
   const gateIncomplete = gate.decision === "anyway" && !gate.reason.trim();
   // The package is built only after the handoff judgment (server routes/handoff, "judgment_needed").
   const judgmentMissing = !gate.decision;
+  // Moving a fact to before release needs what this build uses meanwhile — the server refuses it without.
+  const meanwhileMissing = Object.values(draft).some((d) => d.release_only && !(d.meanwhile ?? "").trim());
   // The decision whose answer is being changed (`file#number`), and the answer picked so far.
   const [revising, setRevising] = useState<string | null>(null);
   const [next, setNext] = useState("");
@@ -241,6 +245,15 @@ export function SupplementForm({
                    onChange={(e) => set(id, { release_only: e.target.checked })} />
             <span>{t("handoff.supp.external.releaseOnly")}
               <span className="block text-[11px] text-slate-400">{t("handoff.supp.external.releaseOnlyHint")}</span></span>
+          </label>
+        )}
+        {external && d.release_only && (
+          <label className="block mt-1.5 ml-5 text-xs text-slate-600">
+            {t("handoff.supp.external.meanwhile")}
+            <textarea value={d.meanwhile ?? ""} maxLength={4000} rows={2}
+                      placeholder={t("handoff.supp.external.meanwhilePlaceholder")}
+                      onChange={(e) => set(id, { meanwhile: e.target.value })}
+                      className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13px]" />
           </label>
         )}
         {external && (
@@ -472,12 +485,13 @@ export function SupplementForm({
         {message && <span className="text-xs text-slate-500">{message}</span>}
         {!readOnly && gateIncomplete && <span className="text-xs text-amber-700">{t("handoff.supp.gate.reasonMissing")}</span>}
         {!readOnly && judgmentMissing && <span className="text-xs text-amber-700">{t("handoff.supp.gate.needed")}</span>}
+        {!readOnly && meanwhileMissing && <span className="text-xs text-amber-700">{t("handoff.supp.external.meanwhileMissing")}</span>}
         {!readOnly && (<>
-        <button type="button" disabled={busy || gateIncomplete} onClick={() => onSave(toUpdate(view, draft, gate, review, context))}
+        <button type="button" disabled={busy || gateIncomplete || meanwhileMissing} onClick={() => onSave(toUpdate(view, draft, gate, review, context))}
                 className="px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-600 disabled:opacity-45">
           {t("handoff.supp.save")}
         </button>
-        <button type="button" disabled={busy || gateIncomplete || judgmentMissing}
+        <button type="button" disabled={busy || gateIncomplete || judgmentMissing || meanwhileMissing}
                 onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review, context))}
                 className="px-4 py-2 rounded-lg bg-violet-600 text-white text-[13px] font-bold hover:bg-violet-700 disabled:opacity-45">
           {t("handoff.supp.saveAndGenerate")}

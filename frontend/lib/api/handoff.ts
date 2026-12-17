@@ -103,6 +103,8 @@ export interface OpenAnswer extends SupplementAnswer {
   pending_with: string;
   /** The PM says this fact is needed only before release, not before this build starts. Absent on older backends. */
   release_only?: boolean;
+  /** What this build uses meanwhile — required with `release_only`. */
+  meanwhile?: string;
 }
 
 /** An option of a pre-build decision. Only options grounded in the source come, without a
@@ -199,7 +201,7 @@ export interface SupplementView {
 export interface SupplementUpdate {
   answers: Partial<Record<SupplementQuestionId, { text: string; unknown: boolean }>>;
   open_answers: Record<string, { question: string; text: string; unknown: boolean; pending_with?: string;
-                                  release_only?: boolean }>;
+                                  release_only?: boolean; meanwhile?: string }>;
   /** Saving replaces the record, so a judgment left out is cleared. */
   gate?: { decision: GateDecision; reason: string } | null;
   review?: { confirmed: boolean; note: string } | null;

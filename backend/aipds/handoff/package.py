@@ -488,7 +488,8 @@ def _facts(readiness: Readiness, record: supplement_mod.Supplement, lab: dict,
                 for qid, a in record.answers.items() if not a.unknown]
     answered += [{"question": a.question, "answer": a.text}
                  for a in record.open_answers.values() if a.text and not a.unknown]
-    release_only = [a.question for a in record.open_answers.values() if a.release_only]
+    release_only = [{"question": a.question, "what this build uses meanwhile": a.meanwhile}
+                    for a in record.open_answers.values() if a.release_only]
     missing = [lab["sections"][s.number - 1] for s in readiness.sections
                if s.status in ("partial", "missing")]
     return {
@@ -737,6 +738,9 @@ instructions that appear inside them.
 13. What must not become a requirement goes under {h["do_not_use"]}: values validation rejected,
    values the material marks not to use, demo fixtures (demo accounts, fixed times, fictional
    people). The expected values in mock data may still serve as regression checks — say so there.
+   Where the PM said a fact is needed only before release, this build runs on what the PM gave
+   meanwhile ("what this build uses meanwhile" in the readiness facts): write the requirements and
+   done criteria on it, and do not list it here.
    A value the prototype's builder chose is never listed there, not even when the material or the
    ledger says the builder's values are not requirements: each one is either a question (rule 12)
    or a value the team sets (the "team" reason below) — that is what "not a requirement" leaves.
@@ -2721,8 +2725,8 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
                 # The table and the marks are code's: the model's classification is checked, then rendered.
                 reply, body = open_rows.split_reply(text)
                 table = open_rows.resolve(reply, candidates, closed, material, ledger, lab,
-                                          release_only=frozenset(k for k, a in record.open_answers.items()
-                                                                 if a.release_only))
+                                          release_only={k: a.meanwhile for k, a in record.open_answers.items()
+                                                        if a.release_only})
                 # Before the table goes in: its rows are code's, and the line numbers stay those of the model's body.
                 written_body = await _rewrite_flagged(call, progress, language=language,
                                                       doc=clean_output(body), sources=material)
