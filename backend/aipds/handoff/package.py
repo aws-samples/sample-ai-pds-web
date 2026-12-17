@@ -2247,15 +2247,35 @@ def project_rules(language: str, folder: str, skill_dirs: Sequence[str] = (), *,
 #: For the same reason the prototype's theme file (CSS variables wired into its own stack) is not shipped, like the build
 #: instructions.
 _README_DESIGN = {
-    "ko": ("6. `design/` — 프로토타입이 적용한 브랜드 지침(`DESIGN.md`, 관리자가 올린 회사 표준). 제품 요구가 아니라\n"
+    "ko": ("{n}. `design/` — 프로토타입이 적용한 브랜드 지침(`DESIGN.md`, 관리자가 올린 회사 표준). 제품 요구가 아니라\n"
            "   참고 자료입니다. 개발팀이 AI-DLC의 technical environment 문서를 쓸 때 어떤 브랜드 표준을 따를지 정하는\n"
            "   근거로 씁니다.\n"),
-    "en": ("6. `design/` — the brand guide the prototype applied (`DESIGN.md`, a company standard an admin uploaded).\n"
+    "en": ("{n}. `design/` — the brand guide the prototype applied (`DESIGN.md`, a company standard an admin uploaded).\n"
            "   Reference, not a product requirement: the team uses it when writing AI-DLC's technical environment\n"
            "   document to decide which brand standard to follow.\n"),
 }
 #: Where the brand guide goes in the zip. One folder; a folder per prototype only when branded prototypes differ.
 DESIGN_DIR = "design/"
+
+#: The README line for `reference/`: what the PM attached in each prototype's build chat (proto/source.attachment_entries) —
+#: a capture of today's screens, a logo, a brand guide, notes. Reference for layout, flow and look, never code or scope: the
+#: same reason the prototype is a reference (`_PROJECT_RULES`), and vision.md stands over it.
+_README_REFERENCE = {
+    "ko": ("{n}. `reference/` — 프로토타입 빌드 대화에서 PM이 첨부한 이미지와 메모(프로토타입별 폴더). 지금 화면의\n"
+           "   캡처, 로고, 브랜드 지침처럼 화면 배치·흐름·외관을 참고하는 자료입니다. 코드로 옮기지 않고, 범위와 동작은\n"
+           "   vision.md가 우선합니다.\n"),
+    "en": ("{n}. `reference/` — the images and notes the PM attached in each prototype's build chat (a folder per\n"
+           "   prototype): captures of today's screens, a logo, a brand guide — reference for layout, flow and look. Not\n"
+           "   code to port; vision.md decides scope and behaviour.\n"),
+}
+REFERENCE_DIR = "reference/"
+
+
+def reference_archive(by_prototype: dict[str, dict[str, bytes]]) -> dict[str, bytes]:
+    """Each prototype's build-chat attachments (`attachments/<id>/<name>`) → `reference/<prototype>/<id>/<name>` → bytes. The
+    attachment's own folder stays, so two files of the same name do not collide."""
+    return {f"{REFERENCE_DIR}{pid}/{rel.removeprefix('attachments/')}": data
+            for pid, files in sorted(by_prototype.items()) for rel, data in sorted(files.items())}
 
 
 def design_archive(by_prototype: dict[str, dict[str, bytes]]) -> dict[str, bytes]:
@@ -2308,10 +2328,19 @@ _README_SKILL_TAIL = {
 }
 
 
-def readme(language: str, *, design: bool = False, skill_dirs: Sequence[str] = (), track: "Track" = "app") -> str:
+def readme(language: str, *, design: bool = False, skill_dirs: Sequence[str] = (), track: "Track" = "app",
+           reference: bool = False) -> str:
     base = _README_SKILLS if track == "skills" else _README
     text = base.get(language, base["ko"])
-    text = text.replace("{design}", _README_DESIGN.get(language, _README_DESIGN["ko"]) if design else "")
+    # The optional folders continue the reading list's numbers.
+    before = text.split("{design}", 1)[0]
+    number = max((int(m) for m in re.findall(r"^(\d+)\. ", before, re.MULTILINE)), default=0)
+    extra = []
+    for shown, lines in ((design, _README_DESIGN), (reference, _README_REFERENCE)):
+        if shown:
+            number += 1
+            extra.append(lines.get(language, lines["ko"]).replace("{n}", str(number)))
+    text = text.replace("{design}", "".join(extra))
     if not skill_dirs:
         return text
     ko = language not in _README_SKILL or language == "ko"
@@ -2491,7 +2520,7 @@ to the target AI tools.
 
 def fixed_files(language: str, folder: str, *, design: bool, skill_dirs: Sequence[str], track: Track,
                 present: Sequence[str], existing: bool = False,
-                start: supplement_mod.StartConditions | None = None) -> dict[str, str | None]:
+                start: supplement_mod.StartConditions | None = None, reference: bool = False) -> dict[str, str | None]:
     """The fixed-text package files for what the zip holds now: name → text, or None for a file this track does not ship.
     Only the names in `present` (the built package) are written, plus `rollout.md` on the `skills` track — a package built
     before a file existed gets it with its start prompt, as before."""
@@ -2504,7 +2533,7 @@ def fixed_files(language: str, folder: str, *, design: bool, skill_dirs: Sequenc
         # The start prompt asks for the project rules, so a package built before they existed gets them too.
         out[PROJECT_RULES] = project_rules(language, folder, skill_dirs, existing=existing)
     if README in present:
-        out[README] = readme(language, design=design, skill_dirs=skill_dirs, track=track)
+        out[README] = readme(language, design=design, skill_dirs=skill_dirs, track=track, reference=reference)
     return out
 
 

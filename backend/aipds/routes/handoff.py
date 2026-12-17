@@ -19,7 +19,7 @@ from aipds.audit_log import UserInput
 from aipds.handoff import ledger, package, readiness, skill_bundle, supplement
 from aipds.parsers.questions import parse_question_file
 from aipds.proto.layout import discover as discover_prototypes
-from aipds.proto.source import design_entries
+from aipds.proto.source import attachment_entries, design_entries
 from aipds.question_files import is_question_file
 from aipds.routes.deps import ensure_workspace
 from aipds.routes.turns import ensure_idle, start_turn
@@ -211,7 +211,8 @@ async def get_handoff_package(pid: str):
         record = await supplement.load(s3)
         _fresh_fixed_files(pid, view.files, design=bool(await _design(pid, paths)),
                            skill_dirs=_skill_dirs(skill_files), track=_track(paths, skill_files),
-                           existing=supplement.is_existing(record), start=await _start(pid, s3, record))
+                           existing=supplement.is_existing(record), start=await _start(pid, s3, record),
+                           reference=bool(await _reference(pid, paths)))
         # The tab shows what the zip will hold: the skill-form bundle's documents too. The
         # skills' other files (scripts, data) are only in the zip — the tab renders Markdown.
         view.files.update({path: data.decode("utf-8", "replace")
@@ -246,7 +247,8 @@ async def _start(pid: str, s3, record: supplement.Supplement) -> supplement.Star
 
 def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
                        skill_dirs: list[str] | None = None, track: package.Track = "app",
-                       existing: bool = False, start: supplement.StartConditions | None = None) -> None:
+                       existing: bool = False, start: supplement.StartConditions | None = None,
+                       reference: bool = False) -> None:
     """Rewrites the start prompt, the project rules and the README from what the zip holds now. What is stored is
     the text at build time, so this keeps them consistent with the downloaded zip — the
     folder name in the start prompt (even for packages built before the naming rule changed)
@@ -257,7 +259,7 @@ def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
     fixed text, with no model."""
     fixed = package.fixed_files(app_module.project_language(pid), package.archive_folder(pid), design=design,
                                 skill_dirs=skill_dirs or [], track=track, present=list(files), existing=existing,
-                                start=start)
+                                start=start, reference=reference)
     for name, text in fixed.items():
         if text is None:
             files.pop(name, None)
@@ -276,6 +278,15 @@ async def _design(pid: str, paths: list[str]) -> dict[str, bytes]:
         design_entries(build_dir=app_module._proto_root() / pid / slug, s3=s3, slug=slug)
         for slug in slugs))
     return package.design_archive(dict(zip(slugs, found)))
+
+
+async def _reference(pid: str, paths: list[str]) -> dict[str, bytes]:
+    """What the PM attached in each prototype's build chat, by its path in the zip (handoff/package.reference_archive)."""
+    s3 = app_module.s3_store_factory(pid)
+    slugs = sorted(discover_prototypes(paths))
+    found = await asyncio.gather(*(
+        attachment_entries(build_dir=app_module._proto_root() / pid / slug, s3=s3, slug=slug) for slug in slugs))
+    return package.reference_archive(dict(zip(slugs, found)))
 
 
 class ResetResult(BaseModel):
@@ -316,9 +327,10 @@ async def download_handoff_package(pid: str):
     # Skill-form prototypes add their bundle (handoff/skill_bundle.py); none adds nothing.
     skill_files = await _skill_files(pid, paths)
     record = await supplement.load(s3)
+    reference = await _reference(pid, paths)
     _fresh_fixed_files(pid, built, design=bool(design), skill_dirs=_skill_dirs(skill_files),
                        track=_track(paths, skill_files), existing=supplement.is_existing(record),
-                       start=await _start(pid, s3, record))
+                       start=await _start(pid, s3, record), reference=bool(reference))
     raw = package.archive_originals(
         await package.read_sources(ws.runner.read_file, package.archive_candidates(paths)))
     uploads = await s3.list(_UPLOADS)
@@ -338,6 +350,9 @@ async def download_handoff_package(pid: str):
         # The brand guide the prototype applied, as reference for the team's technical
         # environment document — it reached the prototype only through the build workspace.
         for path, data in design.items():
+            zf.writestr(root + path, data)
+        # What the PM attached in the build chat: reference for layout, flow and look (README says so).
+        for path, data in reference.items():
             zf.writestr(root + path, data)
         for path, data in skill_files.items():
             zf.writestr(root + path, data)

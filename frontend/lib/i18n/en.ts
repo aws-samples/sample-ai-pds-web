@@ -785,6 +785,7 @@ export const en: Record<keyof typeof ko, string> = {
   "handoff.contains.ledger": "decisions.md: the decision ledger. Every decision the PM made in Discovery and right before handoff, with its question — copied as is, no model",
   "handoff.contains.originals": "The evidence among the Discovery originals and uploaded source material, as they are — the decision ledger replaces the stage question files, and the build instructions, design context and questionnaire are left out · README.md: reading order and rules",
   "handoff.contains.design": "design/: if a prototype applied the brand, its brand guide (DESIGN.md) — not a product requirement but a company standard for the team to consult when writing its technical environment document",
+  "handoff.contains.reference": "reference/: the images and notes the PM attached in a prototype's build chat (captures of today's screens, a logo, a brand guide) — reference for layout, flow and look; vision.md decides scope and behaviour",
   "handoff.contains.aiTool": "Prototypes adopted as an AI tool: skill/ and fidelity.md (mcp-spec.md where tools connect, record-rules.md where records are kept). When every one is a skill with no tool connection, rollout.md (a rollout guide) replaces the AI-DLC requests; when every one is an AI tool, the start request builds the tool connections instead of a new app",
   "handoff.contains.noSource": "Prototype source code is not included. Coding assistants would build on top of the mock-up.",
   "handoff.section.problem": "Problem and evidence",

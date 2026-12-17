@@ -830,6 +830,7 @@ export const ko = {
   "handoff.contains.ledger": "decisions.md: 결정 장부. Discovery와 인계 직전에 PM이 정한 결정과 그 답을 질문과 함께 — 모델 없이 그대로 옮깁니다",
   "handoff.contains.originals": "Discovery 원본 중 근거 문서와 업로드 원자료(있는 것만 그대로) — 단계별 질문 파일은 결정 장부로 대신하고, 빌드 지시서·디자인 컨텍스트·설문지는 넣지 않습니다 · README.md: 읽는 순서와 규칙",
   "handoff.contains.design": "design/: 프로토타입이 브랜드를 적용했다면 그 브랜드 지침(DESIGN.md) — 제품 요구가 아니라, 개발팀이 technical environment 문서를 쓸 때 참고할 회사 표준",
+  "handoff.contains.reference": "reference/: 프로토타입 빌드 대화에서 PM이 첨부한 이미지와 메모(지금 화면 캡처, 로고, 브랜드 지침 등) — 화면 배치·흐름·외관을 참고하는 자료이며, 범위와 동작은 vision.md가 우선",
   "handoff.contains.aiTool": "AI 도구로 채택한 프로토타입: skill/·fidelity.md(연결할 도구가 있으면 mcp-spec.md, 기록처가 있으면 record-rules.md). 모두 도구 연결 없는 skill이면 AI-DLC 요청 대신 rollout.md(배포 안내)가 들어가고, 모두 AI 도구이면 시작 요청이 새 앱 대신 도구 연결을 만들게 합니다",
   "handoff.contains.noSource": "프로토타입 소스 코드는 넣지 않습니다. 코딩 어시스턴트가 목업 위에 그대로 살을 붙이기 때문입니다.",
   "handoff.section.problem": "문제와 근거",

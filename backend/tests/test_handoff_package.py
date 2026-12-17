@@ -2090,3 +2090,35 @@ def test_the_package_is_built_only_after_the_pm_judges_the_handoff(env):
     assert body["manifest"]["status"] == "ready"
     view = client.get("/projects/pkg-judge/handoff/supplement").json()
     assert view["gate"]["decision"] == "check_first" and view["start"] is not None
+
+
+def test_what_the_pm_attached_in_the_build_chat_goes_into_the_zip_as_reference(env, tmp_path):
+    """Brand tokens attached in the build chat were applied, yet the package had no `design/` — that folder holds only what
+    the web planted from the admin profile. The attachments (images and Markdown only) go under `reference/`, a folder per
+    prototype, and the README says they are reference, not code or scope."""
+    client, s3, _ = env
+    _seed(client, "pkg-ref", {p: f"# {p}\n" for p in B})
+    tree = tmp_path / "pkg-ref" / "customer-inquiry-triage" / "attachments" / "ab12cd34"
+    tree.mkdir(parents=True)
+    (tree / "brand-tokens.md").write_text("# 토큰\n주 색: 그린\n", encoding="utf-8")
+    (tree / "today.png").write_bytes(b"\x89PNG\r\n\x1a\n...")
+    client.post("/projects/pkg-ref/handoff/package")
+    body = _wait_settled(client, "pkg-ref")
+    assert "`reference/`" in body["files"]["README.md"] and "reference/" not in body["files"]["start-prompt.md"]
+
+    zf = zipfile.ZipFile(io.BytesIO(client.get("/projects/pkg-ref/handoff/package/archive").content))
+    root = "pkg-ref-handoff/"
+    assert zf.read(root + "reference/customer-inquiry-triage/ab12cd34/brand-tokens.md").decode() == "# 토큰\n주 색: 그린\n"
+    assert root + "reference/customer-inquiry-triage/ab12cd34/today.png" in zf.namelist()
+    assert not any(n.startswith(root + "prototype") for n in zf.namelist())
+
+
+def test_the_readme_numbers_the_optional_folders_after_its_list():
+    for language in ("ko", "en"):
+        plain = package.readme(language)
+        assert "`design/`" not in plain and "`reference/`" not in plain
+        both = package.readme(language, design=True, reference=True)
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. ", both, re.MULTILINE)]
+        assert numbers == list(range(1, len(numbers) + 1))
+        only = package.readme(language, reference=True)
+        assert re.search(r"^(\d+)\. `reference/`", only, re.MULTILINE).group(1) == str(numbers[-2])
