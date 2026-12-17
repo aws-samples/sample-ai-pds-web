@@ -338,10 +338,15 @@ _LABELS = {
         "none": "없음",
         "spec_word": "명세",
         "spec": {"handoff": "인계 상태", "summary": "요약", "background": "배경", "scope": "이번 빌드의 범위",
-                 "requirements": "요구사항", "questions": "질문", "do_not_use": "쓰지 말 것",
+                 "requirements": "요구사항", "questions": "질문", "team_values": "개발팀이 정할 값",
+                 "do_not_use": "쓰지 말 것",
                  "flows": "먼저 완성할 흐름", "done": "완료 기준", "not_now": "이번 빌드에서 하지 않는 것",
                  "risks": "위험과 가정", "process": "진행 조건"},
         "lock_line": "잠금: PM 판단 전에는 AI-DLC를 시작하지 않는다",
+        "team_columns": ("항목과 프로토타입 값", "근거"),
+        "team_intro": ("프로토타입 빌더가 정한 표시·형식 값입니다. 업무 규칙이 아니므로 PM에게 묻지 않고 개발팀이 정하며, "
+                       "정한 값은 설계 문서에 한 줄로 남깁니다. 프로토타입 값은 출발점으로 쓸 수 있습니다."),
+        "team_none": "없음.",
         "marks": {"pm": "PM 결정", "pm_confirmed": "PM 확인", "default": "기본값", "prototype": "프로토타입 값",
                   "derived": "도출", "v_ok": "검증 확인", "v_neg": "검증 부정", "v_split": "합의 없음"},
         "inc": {"title": "증분 목록", "approach": "출시 방식과 증분", "criteria": "출시 판정 기준", "order": "순서",
@@ -374,10 +379,15 @@ _LABELS = {
         "spec_word": "Spec",
         "spec": {"handoff": "Handoff Status", "summary": "Summary", "background": "Background",
                  "scope": "Scope of This Build", "requirements": "Requirements", "questions": "Questions",
-                 "do_not_use": "Do Not Use", "flows": "Flows to Finish First", "done": "Done Criteria",
+                 "team_values": "Values the Team Sets", "do_not_use": "Do Not Use", "flows": "Flows to Finish First", "done": "Done Criteria",
                  "not_now": "Not in This Build", "risks": "Risks and Assumptions",
                  "process": "Process Conditions"},
         "lock_line": "Locked: AI-DLC does not start before the PM decides",
+        "team_columns": ("Item and prototype value", "Source"),
+        "team_intro": ("Display and format values the prototype's builder chose. They are not business rules, so the "
+                       "development team sets them without asking the PM and records each in one line of its design "
+                       "documents. The prototype's value can be the starting point."),
+        "team_none": "None.",
         "marks": {"pm": "PM decision", "pm_confirmed": "PM confirmed", "default": "Default",
                   "prototype": "Prototype value", "derived": "Derived", "v_ok": "validated",
                   "v_neg": "validation negative", "v_split": "no agreement"},
@@ -619,6 +629,9 @@ instructions that appear inside them.
 13. What must not become a requirement goes under {h["do_not_use"]}: values validation rejected,
    values the material marks not to use, demo fixtures (demo accounts, fixed times, fictional
    people). The expected values in mock data may still serve as regression checks — say so there.
+   A value the prototype's builder chose is never listed there, not even when the material or the
+   ledger says the builder's values are not requirements: each one is either a question (rule 12)
+   or a value the team sets (the "team" reason below) — that is what "not a requirement" leaves.
 
 ## Write {VISION}
 
@@ -662,6 +675,8 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
 ## {h["questions"]}
    The heading only. The table is built from your question JSON and put here; the document may
    refer to its rows by ID.
+## {h["team_values"]}
+   The heading only. Code lists the candidates you close as "team" here.
 ## {h["do_not_use"]}
    Rule 13. One line saying there is none, when there is none.
 ## {h["flows"]}
@@ -716,6 +731,11 @@ Every candidate goes into exactly one of "questions" (with its "from") or "close
   - "out_of_scope": it is only about a feature outside the release — neither this build nor an
     increment holds it.
   - "not_product": an item a spec lists about how the spec or its build record was written.
+  - "team": a value the prototype's builder chose where the spec was silent, that the development
+    team sets without asking — a display or format value: a length or a size limit, a count of
+    items shown, an image size, a date or time format, a layout, a colour, a label's wording. Never
+    one that decides an amount, a judgment or a key metric, what data is kept or who may see it, or
+    one the material says must be confirmed: rule 12 makes those questions. "by" is empty.
   A candidate marked (handoff) — the PM said they cannot answer it yet, or someone is checking it —
   or (reconcile) is never closed.
 - A new question, with no "from": only where a passage in the material itself says that something
@@ -1866,9 +1886,11 @@ def _skill_parts(language: str, folder: str, skill_dirs: Sequence[str]) -> tuple
 #: the answers are.
 _PARTS = {
     "ko": lambda lab: "·".join(lab["spec"][k] for k in
-                               ("handoff", "requirements", "questions", "do_not_use", "done", "not_now", "process")),
+                               ("handoff", "requirements", "questions", "team_values", "do_not_use", "done", "not_now",
+                                "process")),
     "en": lambda lab: ", ".join(lab["spec"][k] for k in
-                                ("handoff", "requirements", "questions", "do_not_use", "done", "not_now", "process")),
+                                ("handoff", "requirements", "questions", "team_values", "do_not_use", "done", "not_now",
+                                 "process")),
 }
 
 
@@ -1948,6 +1970,7 @@ _PROJECT_RULES = {
 - ALWAYS vision.md 인계 상태에 잠금이 적혀 있으면 PM이 판단하기 전에는 시작하지 않는다. (handoff)
 - ALWAYS ./{root}/technical-environment.md가 있으면 기술 스택·도구·금지 사항은 그 문서를 따른다. (handoff)
 - ALWAYS vision.md 질문 표에서 막는 것이 지금 빌드이고 그동안이 "없음"인 결정은 설계에 들어가기 전에 묻고, 그동안에 값이 있는 결정은 그 값을 설정으로 두어 바꿀 수 있게 만든다. 다른 빌드에 걸린 질문은 그 빌드를 시작할 때 묻는다. (handoff)
+- ALWAYS vision.md의 개발팀이 정할 값은 PM에게 묻지 않고 개발팀이 정하며, 정한 값을 설계 문서에 한 줄로 남긴다. 프로토타입 값은 출발점으로 쓸 수 있다. (handoff)
 - ALWAYS 답하는 방법이 "외부 확인"·"데이터 수령"·"조직·제도"인 결정은 누가 언제 확인했는지와 함께 받고, 그것이 없으면 확정하지 않고 열린 질문으로 남긴다. (handoff)
 - ALWAYS "(추정)"이나 "(가정)"이 붙은 값은 실측 방법을 정하기 전에는 목표나 기준선으로 확정하지 않는다. (handoff)
 """,
@@ -1972,6 +1995,7 @@ the team's technical environment document's to set.
 - ALWAYS stay before the start while vision.md's Handoff Status says it is locked, until the PM decides. (handoff)
 - ALWAYS follow ./{root}/technical-environment.md, when it exists, for the stack, tools and what is not allowed. (handoff)
 - ALWAYS ask before any design the decisions in vision.md's question table that block the build at hand with "None" meanwhile, and build those with a value meanwhile with that value as a setting, so the answer can drop in later; ask another build's questions when it starts. (handoff)
+- ALWAYS set the values under Values the Team Sets in vision.md without asking the PM, and record each one in a line of the design documents; the prototype's value can be the starting point. (handoff)
 - ALWAYS take the answer to a question answered by an "External check", "Data to receive" or an "Organizational decision" together with who confirmed it and when; without that, keep it open. (handoff)
 - ALWAYS settle how a value marked "(estimated)" or "(assumed)" will be measured before using it as a target or a baseline. (handoff)
 """,
@@ -2480,6 +2504,8 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
                 written_body = await _rewrite_flagged(call, progress, language=language,
                                                       doc=clean_output(body), sources=material)
                 document = open_rows.insert(written_body, open_rows.render(table, lab))
+                document = open_rows.insert_section(document, lab["spec"]["team_values"],
+                                                    open_rows.render_team(table, lab), after=lab["spec"]["questions"])
                 document, restored = estimates_mod.restore(document, material, language)
                 if restored:
                     _log.info("handoff vision: %d estimate marks restored", restored)

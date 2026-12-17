@@ -56,6 +56,9 @@ def _vision(open_table: str) -> str:
 ## 쓰지 말 것
 - 없음. [discovery-document.md · Launch Plan]
 
+## 개발팀이 정할 값
+없음.
+
 ## 먼저 완성할 흐름
 1. 발송 → 서명. [discovery-document.md · Launch Plan]
 
@@ -1918,3 +1921,19 @@ def test_a_citation_of_a_document_the_package_writes_is_not_outside_it():
     stray = _INC.replace("## 출시 준비\n", "## 출시 준비\n- 검토. [legal/memo.md · 결론]\n")
     assert [t for _, t in _kinds(package.lint_increments(stray, vision=_OPEN, sources=sources), "citation")] == [
         "legal/memo.md"]
+
+
+def test_builder_values_go_to_questions_or_to_the_team_never_to_do_not_use():
+    """Discovery often records that the builder's values are not requirements; the prompt says what that leaves, and the rules
+    and the start request point AI-DLC at the section code renders."""
+    for language in ("ko", "en"):
+        lab = package._labels(language)
+        prompt = _flat(package.build_prompt(language=language, readiness=assess(B, {}), record=supplement.Supplement(),
+                                            sources={}))
+        assert f'## {lab["spec"]["team_values"]}' in prompt
+        assert '"team": a value the prototype\'s builder chose' in prompt
+        assert "is never listed there, not even when the material or the ledger says" in prompt
+        mandated = package.project_rules(language, "x-handoff").split("## Mandated\n")[1]
+        assert lab["spec"]["team_values"] in mandated
+        v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
+        assert lab["spec"]["team_values"] in v2

@@ -824,7 +824,7 @@ export const ko = {
   "handoff.reset.failed": "초기화하지 못했습니다. 다시 시도해 주세요.",
   "handoff.reset.busy": "패키지를 만드는 중에는 초기화할 수 없습니다.",
   "handoff.contains.title": "패키지에 들어가는 것",
-  "handoff.contains.document": "vision.md: 이번 빌드 명세. 인계 상태(검증·PM 판단·잠금·착수 전제) · 요구사항(값마다 출처 표시) · 질문(무엇을 막는지·어떻게 답이 오는지) · 쓰지 말 것 · 완료 기준 · 하지 않는 것 · 진행 조건, 항목마다 원본 위치. increments.md: 그다음 증분의 순서와 내용, 출시 판정 기준, 출시 준비",
+  "handoff.contains.document": "vision.md: 이번 빌드 명세. 인계 상태(검증·PM 판단·잠금·착수 전제) · 요구사항(값마다 출처 표시) · 질문(무엇을 막는지·어떻게 답이 오는지) · 개발팀이 정할 값(묻지 않고 정할 표시·형식 값) · 쓰지 말 것 · 완료 기준 · 하지 않는 것 · 진행 조건, 항목마다 원본 위치. increments.md: 그다음 증분의 순서와 내용, 출시 판정 기준, 출시 준비",
   "handoff.contains.open": "start-prompt.md: AI-DLC를 시작하는 요청 — 이번 빌드용과 증분을 더할 때 쓰는 요청, 그대로 붙여 넣습니다",
   "handoff.contains.rules": "project-rules.md: 범위 밖 기능·요청하지 않은 서비스·프로토타입·열린 질문을 다루는 규칙을 AI-DLC 규칙 형식으로 — 시작 요청이 memory/project.md에 넣어 모든 단계가 읽습니다. 개발팀의 technical-environment.md는 압축을 푼 같은 폴더에 둡니다",
   "handoff.contains.ledger": "decisions.md: 결정 장부. Discovery와 인계 직전에 PM이 정한 결정과 그 답을 질문과 함께 — 모델 없이 그대로 옮깁니다",

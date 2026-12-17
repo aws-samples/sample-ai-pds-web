@@ -42,13 +42,22 @@ Kind = Literal["spec", "reconcile", "topic", "handoff", "quote"]
 #: Why a candidate may leave the table. decided: the material or the ledger already settles it (cited) · answered: the PM
 #: answered it on the handoff tab · duplicate: another candidate asks the same (named) · out_of_scope: it is only about a
 #: feature outside the first release · not_product: a spec's open item about how the spec or its build record was written ·
+#: team: a value the prototype's builder chose that the development team sets without asking (a display or format value) ·
 #: source_changed: a quote-backed row whose quote is no longer in the material (set by code, never by the model).
-Reason = Literal["decided", "answered", "duplicate", "out_of_scope", "not_product", "source_changed"]
-_MODEL_REASONS = frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product"})
+#:
+#: **Why "team" exists.** A spec of record lists the builder's own values under its open questions, and Discovery often
+#: records that they are not requirements. Observed (an AI-DLC workshop on a real package): with only "a question" or
+#: "decided" to choose from, the model closed most of them as decided and listed them under Do Not Use — so AI-DLC's
+#: Functional Design asked for title lengths, memo limits and list sizes again, Unit after Unit, and the answers were the
+#: recommendations 80-100% of the time. Those values are the team's to set; the ones that decide an amount, a judgment or a key
+#: metric stay questions (vision rule 12). Code renders what this reason closes as its own section of vision.md.
+Reason = Literal["decided", "answered", "duplicate", "out_of_scope", "not_product", "team", "source_changed"]
+_MODEL_REASONS = frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product", "team"})
 #: Which reasons each kind may be closed with. What the PM declared open on the handoff tab and a spec that lags its history are
 #: facts, not judgments — only the PM or Discovery closes them.
 _CLOSABLE: dict[str, frozenset[str]] = {
-    "spec": frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product"}),
+    # Only a spec's open item can be a builder's value; what the PM declared open stays the PM's.
+    "spec": frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product", "team"}),
     "topic": frozenset({"decided", "answered"}),
     "quote": frozenset({"decided", "answered", "duplicate", "out_of_scope"}),
     "reconcile": frozenset(),
@@ -112,6 +121,9 @@ class Closed(BaseModel):
     question: str
     reason: Reason
     by: str = ""
+    #: Where the material raises it (the candidate's source). What the team-set values section cites. Empty in a record
+    #: from before it.
+    source: str = ""
 
 
 class Record(BaseModel):
@@ -347,7 +359,8 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
             if target is None or target.key not in seen_keys:
                 continue
         placed.add(cid)
-        out_closed.append(Closed(key=c.key, question=c.question or c.text, reason=cast(Reason, reason), by=by))
+        out_closed.append(Closed(key=c.key, question=c.question or c.text, reason=cast(Reason, reason), by=by,
+                                 source=c.source))
 
     for cid, c in by_cid.items():
         if cid in placed:
@@ -499,6 +512,18 @@ def render(record: Record, lab: Mapping) -> str:
     return head + ("\n" + body if body else "")
 
 
+def render_team(record: Record, lab: Mapping) -> str:
+    """The team-set values section's body: a fixed line on how to use them, then one row per candidate closed as "team" — its
+    text as the material gives it (the value and the prototype's choice), with its source. Code's, like the question table."""
+    rows = [c for c in record.closed if c.reason == "team"]
+    if not rows:
+        return lab["team_none"]
+    columns = lab["team_columns"]
+    head = "| " + " | ".join(columns) + " |\n|" + "---|" * len(columns)
+    body = "\n".join(f"| {_cell(c.question)} | {_cell(c.source)} |" for c in rows)
+    return lab["team_intro"] + "\n\n" + head + "\n" + body
+
+
 def _cell(text: str) -> str:
     return " ".join(text.replace("|", "\\|").split())
 
@@ -519,3 +544,28 @@ def insert(doc: str, table: str) -> str:
             tail = ["", *lines[end:]] if end < len(lines) else []
             return "\n".join([*lines[:i + 1], "", table, *tail]) + "\n"
     return "\n".join([*lines, "", "## Questions", "", table]) + "\n"
+
+
+def insert_section(doc: str, title: str, body: str, after: str) -> str:
+    """vision.md with the level-2 section `title` holding `body` — whatever the model wrote there goes. Without that section
+    it goes right after the section `after`, else at the end."""
+    lines = doc.rstrip("\n").splitlines()
+
+    def find(name: str) -> int:
+        return next((i for i, line in enumerate(lines) if re.fullmatch(rf"##\s+{re.escape(name)}\s*", line.strip(),
+                                                                       re.IGNORECASE)), -1)
+
+    def end_of(i: int) -> int:
+        return next((j for j in range(i + 1, len(lines)) if (h := _HEADING.match(lines[j])) and len(h.group(1)) <= 2),
+                    len(lines))
+    at = find(title)
+    if at >= 0:
+        end = end_of(at)
+        tail = ["", *lines[end:]] if end < len(lines) else []
+        return "\n".join([*lines[:at + 1], "", body, *tail]) + "\n"
+    anchor = find(after)
+    if anchor < 0:
+        return "\n".join([*lines, "", f"## {title}", "", body]) + "\n"
+    end = end_of(anchor)
+    tail = ["", *lines[end:]] if end < len(lines) else []
+    return "\n".join([*lines[:end], "", f"## {title}", "", body, *tail]) + "\n"

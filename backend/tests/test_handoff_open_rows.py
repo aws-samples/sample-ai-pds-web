@@ -197,3 +197,38 @@ def test_the_record_round_trips():
                                                   until="—", source="s")],
                               closed=[open_rows.Closed(key="c", question="q2", reason="answered")])
     assert open_rows.Record.model_validate_json(json.dumps(json.loads(record.model_dump_json()))) == record
+
+
+# ---- values the development team sets ----
+
+def test_a_builder_value_closed_for_the_team_leaves_the_table_and_keeps_its_source():
+    """A spec lists the builder's own values under its open questions. Closing them as decided put them under Do Not Use, and
+    AI-DLC's Functional Design asked for them again; "team" keeps them as the team's to set."""
+    reply = {"closed": [{"from": "C1", "reason": "team"},
+                        {"from": "C3", "reason": "team"}]}   # the PM declared it open: never the team's
+    table = open_rows.resolve(reply, _candidates(), [], MATERIAL, LEDGER, LAB)
+    team = [c for c in table.closed if c.reason == "team"]
+    assert [(c.question, c.source) for c in team] == [
+        ("정확도 산정 방식: 보고된 값의 집계 규칙이 기록에 없습니다.", _candidates()[0].source)]
+    assert [r.question for r in table.rows] == ["gen 2·4 표기: 빌드 기록에 gen 2·4 제목이 없습니다.", "새 질문"]
+
+
+def test_the_team_section_is_code_rendered_and_replaces_what_the_model_wrote():
+    record = open_rows.Record(closed=[
+        open_rows.Closed(key="k1", question="제목 길이: 40자 | 상한 60자", reason="team", source="prototype/spec-as-built.md · 미결 질문"),
+        open_rows.Closed(key="k2", question="다른 것", reason="decided", by="decisions.md")])
+    body = open_rows.render_team(record, LAB)
+    assert body.startswith(LAB["team_intro"])
+    assert "| 제목 길이: 40자 \\| 상한 60자 | prototype/spec-as-built.md · 미결 질문 |" in body
+    assert "다른 것" not in body
+    assert open_rows.render_team(open_rows.Record(), LAB) == LAB["team_none"]
+
+    title, after = LAB["spec"]["team_values"], LAB["spec"]["questions"]
+    doc = "# 제목\n\n## 질문\n\n| 표 |\n\n## 개발팀이 정할 값\n모델이 쓴 것\n\n## 쓰지 말 것\n- 없음.\n"
+    out = open_rows.insert_section(doc, title, body, after=after)
+    assert "모델이 쓴 것" not in out and out.count("## 개발팀이 정할 값") == 1
+    assert out.index("## 개발팀이 정할 값") < out.index("## 쓰지 말 것")
+    # Without the heading it goes right after the question section.
+    out = open_rows.insert_section(doc.replace("## 개발팀이 정할 값\n모델이 쓴 것\n\n", ""), title, body, after=after)
+    assert out.index("## 질문") < out.index("## 개발팀이 정할 값") < out.index("## 쓰지 말 것")
+    assert "| 표 |" in out
