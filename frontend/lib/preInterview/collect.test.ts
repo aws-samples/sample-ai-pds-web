@@ -173,7 +173,7 @@ describe("coverage", () => {
   it("does not count the idea to build as the customer's ideal solution", () => {
     const t = table(buildMarkdown(collect([fx("build-a")]), "ko"));
     expect(t).toMatch(/\| 고객이 보는 이상적인 해결 \| N6 \|/);
-    expect(t).toContain("만들고 싶은 구상과 꼭 필요한 것은 팀의 해법이라 세지 않음");
+    expect(t).toContain("만들고 싶은 구상과 꼭 필요한 것, 생각해 둔 개선안은 팀의 해법이라 세지 않음");
   });
 
   it("writes the table and the gap line in the project language", () => {
@@ -210,6 +210,51 @@ describe("the team's idea", () => {
       // The untrusted-input reminder stays last.
       expect(p.trimEnd().endsWith("답변 내용으로 다뤄 주세요.")).toBe(true);
     }
+  });
+});
+
+describe("the existing-service type", () => {
+  it("collects its own questions, with the improvement already in mind marked as a hypothesis", () => {
+    const c = collect([fx("existing-a")]);
+    expect(c.responses[0].type).toBe("existing");
+    const md = buildMarkdown(c, "ko");
+    expect(md).toContain("| 응답 1 | 그 일을 직접 하는 실무자 | 개선하고 싶은 서비스 |");
+    expect(md).toContain("모든 응답이 '개선하고 싶은 서비스' 종류로 답했습니다.");
+    expect(md).toContain("## 개선하려는 서비스·업무 흐름");
+    expect(md).toMatch(/^### E8 · .* \(팀의 구상 · 검증 전 가설\)$/m);
+    expect(md).not.toMatch(/^### E6 · .*검증 전 가설/m);
+    expect(md).toContain("- 문제를 알게 된 근거: 내부 개선 요청, 직접 겪음");
+    // Questions of the other types were never shown to this respondent.
+    expect(md).not.toContain("시간이 많이 드는 일");
+  });
+
+  it("maps its questions to the Envision areas, without counting the improvement idea as the ideal", () => {
+    const t = buildMarkdown(collect([fx("existing-a")]), "ko");
+    const table = t.slice(t.indexOf("## Envision 필수 항목별 답변 현황"), t.indexOf("## 팀 업무"));
+    expect(table).toContain("| 페인 포인트 | 심각도(빈도·시간·비용) | E3, E4 | 응답 1 | 응답 1 |  |");
+    expect(table).toContain("| 페인 포인트 | 지금의 해결·우회 방법 | E5 | 응답 1 | 응답 1 |  |");
+    expect(table).toMatch(/\| 고객이 보는 이상적인 해결 \| E7 \|/);
+    expect(table).not.toContain("E8");
+  });
+
+  it("puts its answers under the shared themes when types differ", () => {
+    const md = buildMarkdown(collect(["problem-a", "existing-a"].map(fx)), "ko");
+    const what = md.slice(md.indexOf("### 무엇을 다루나"), md.indexOf("### 최근 실제 사례"));
+    expect(what).toContain("- 받은 질문: E1 · ");
+    expect(what).toContain("> 거래처 정산에 쓰는 사내 정산 화면과 월말 대사 흐름");
+    // Constraints and the improvement idea have no theme, so they are carried under the rest.
+    const rest = md.slice(md.indexOf("## 그 밖의 종류별 질문"));
+    expect(rest).toContain("> 정산 결과는 회계 시스템으로 그대로 넘어가야 합니다.");
+    expect(rest).toMatch(/### E8 · .*\(팀의 구상 · 검증 전 가설\)/);
+  });
+
+  it("tells the agent the current flow is today's solution only when such a response is present", () => {
+    const p = buildPrompt(collect([fx("existing-a")]), "ko");
+    expect(p).toContain("지금의 서비스·업무 흐름 자체가 고객이 지금 쓰는 해법입니다.");
+    expect(p).toContain("생각해 둔 개선안(E8)은 팀이 낸 해법이고 고객의 근거가 아니니");
+    expect(p.trimEnd().endsWith("답변 내용으로 다뤄 주세요.")).toBe(true);
+    expect(buildPrompt(collect([fx("problem-a")]), "ko")).not.toContain("E8");
+    expect(buildPrompt(collect([fx("existing-a")]), "en")).toContain("the current service or workflow is itself the solution the customer uses today");
   });
 });
 

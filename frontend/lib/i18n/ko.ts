@@ -590,6 +590,7 @@ export const ko = {
   "preInterview.type.improve": "업무 개선",
   "preInterview.type.build": "만들고 싶은 것",
   "preInterview.type.problem": "풀고 싶은 문제",
+  "preInterview.type.existing": "개선하고 싶은 서비스",
   "preInterview.type.none": "종류 미선택",
   "preInterview.dropped": "같은 분이 다시 저장한 파일로 보여 이전 파일 {name}을(를) 빼고 {kept}을(를) 썼습니다.",
   "preInterview.problem.tooLarge": "파일이 너무 큽니다.",

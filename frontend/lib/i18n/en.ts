@@ -551,6 +551,7 @@ export const en: Record<keyof typeof ko, string> = {
   "preInterview.type.improve": "Work improvement",
   "preInterview.type.build": "Something to build",
   "preInterview.type.problem": "A problem to solve",
+  "preInterview.type.existing": "A service to improve",
   "preInterview.type.none": "No type chosen",
   "preInterview.dropped": "{name} looks like an earlier save by the same person, so {kept} was used instead.",
   "preInterview.problem.tooLarge": "The file is too large.",

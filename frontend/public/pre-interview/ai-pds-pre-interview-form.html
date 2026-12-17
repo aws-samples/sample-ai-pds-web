@@ -11,6 +11,7 @@
        'improve' 업무 개선: 팀이나 담당자의 업무를 넓게 보고 과제를 찾을 때
        'build'   만들고 싶은 것: 고객에게 만들고 싶은 서비스나 도구가 이미 있을 때
        'problem' 풀고 싶은 문제: 해결하고 싶은 구체적인 문제가 하나 있을 때
+       'existing' 개선하고 싶은 서비스: 개선할 서비스·제품·업무 흐름이 이미 정해져 있을 때
        ''        비워 두면 고객이 맨 위에서 종류를 고릅니다
   2-1) lang으로 처음 보이는 언어를 고릅니다. 'ko' 한국어, 'en' 영어, 비워 두면 한국어입니다.
        고객은 화면 위의 언어 버튼으로 언제든 바꿀 수 있고, 고른 언어는 그 브라우저에 기억됩니다.
@@ -41,7 +42,7 @@
 -->
 <script>
 window.FORM_CONFIG = {
-  type:      '',   // 'improve' | 'build' | 'problem' | '' (고객이 고름)
+  type:      '',   // 'improve' | 'build' | 'problem' | 'existing' | '' (고객이 고름)
   customer:  '',   // 고객사 이름. 예: 'OO전자'
   team:      '',   // 팀 이름. 예: '영업기획팀'
   due:       '',   // 회신 기한. 예: '11월 12일(수)'
@@ -237,8 +238,9 @@ window.FORM_CONFIG = {
     <li><label><input type="radio" name="T0.type" value="improve"><span class="tn">업무 개선</span><span class="td">팀이나 담당자의 업무를 넓게 보고, 무엇부터 개선할지 찾고 싶을 때</span></label></li>
     <li><label><input type="radio" name="T0.type" value="build"><span class="tn">만들고 싶은 것</span><span class="td">만들고 싶은 서비스나 도구가 이미 있을 때</span></label></li>
     <li><label><input type="radio" name="T0.type" value="problem"><span class="tn">풀고 싶은 문제</span><span class="td">해결하고 싶은 구체적인 문제가 하나 있을 때</span></label></li>
+    <li><label><input type="radio" name="T0.type" value="existing"><span class="tn">개선하고 싶은 서비스</span><span class="td">이미 쓰고 있는 서비스·제품·업무 흐름 가운데 개선할 대상이 정해져 있을 때</span></label></li>
   </ul>
-  <div class="warn" id="typeWarn" hidden><b>아직 종류를 고르지 않으셨습니다.</b>세 가지 중 하나를 골라야 이번 워크숍의 핵심 질문이 아래에 나옵니다. 고르지 않으면 공통 질문만 보이고, 그 답만 저장됩니다.</div>
+  <div class="warn" id="typeWarn" hidden><b>아직 종류를 고르지 않으셨습니다.</b>네 가지 중 하나를 골라야 이번 워크숍의 핵심 질문이 아래에 나옵니다. 고르지 않으면 공통 질문만 보이고, 그 답만 저장됩니다.</div>
 </section>
 <!-- /type -->
 
@@ -442,6 +444,88 @@ window.FORM_CONFIG = {
 </section>
 <!-- /type -->
 
+<!-- type:existing -->
+<section id="existing" data-for="existing" data-toc="개선하려는 서비스·업무 흐름">
+  <div class="sec-no"></div>
+  <h2>개선하려는 서비스·업무 흐름</h2>
+  <p class="sub">이미 쓰고 있는 서비스·제품·업무 흐름 하나를 두고 여쭙니다. 고칠 방법보다 지금 어떻게 돌아가고 어디서 막히는지를 먼저 여쭙니다. "보통은"보다 "지난번에는"으로 적어 주시면 더 정확합니다.</p>
+  <div class="note">지금 화면의 캡처가 있으면 아래 "보내 주실 자료"에서 화면 캡처를 골라 함께 보내 주세요. 개인정보와 실제 고객 정보는 가려 주세요.</div>
+  <div class="q item" data-id="E1" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E1</span><span class="qt" data-topic="위 대상을 내 말로 한두 문장으로 적어 주세요.">개선하려는 서비스·제품·업무 흐름이 무엇인지 한두 문장으로 적어 주세요.</span></div>
+    <textarea class="ans sm" name="E1.what" rows="2" aria-label="E1 개선하려는 대상" data-label="개선하려는 대상" placeholder="예: 매장에서 본사로 올리는 발주 요청 화면과 그 뒤의 승인 흐름"></textarea>
+    <div class="ans-label">주로 누가, 어떤 상황에서 쓰나요?</div>
+    <textarea class="ans sm" name="E1.users" rows="1" aria-label="E1 쓰는 분과 쓰는 상황" data-label="쓰는 분과 쓰는 상황"></textarea>
+    <div class="ans-label">대략 몇 명 정도인가요?</div>
+    <textarea class="ans sm" name="E1.count" rows="1" aria-label="E1 대략적인 인원" data-label="쓰는 분 인원"></textarea>
+  </div>
+  <div class="q item" data-id="E2" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E2</span><span class="qt">지난번에 그 일을 처음부터 끝까지 어떻게 거쳤는지 순서대로 적어 주세요. 단계마다 누가, 어떤 시스템에서 했는지 적어 주시면 됩니다.</span></div>
+    <textarea class="ans" name="E2.steps" rows="4" aria-label="E2 지난번에 거친 순서" data-label="지난번에 거친 순서" placeholder="예: ① 매장 담당자가 발주 화면에 입력 ② 기준 수량을 넘으면 메신저로 지역 담당자에게 따로 알림 ③ 지역 담당자가 승인 ④ 본사 담당자가 엑셀로 다시 모아 협력사에 전달"></textarea>
+    <div class="ans-label">그중 막히거나 손이 가장 많이 가는 단계와 그 이유</div>
+    <textarea class="ans sm" name="E2.hard" rows="2" aria-label="E2 막히거나 손이 가장 많이 가는 단계와 이유" data-label="막히거나 손이 가장 많이 가는 단계와 이유"></textarea>
+    <div class="ans-label">늦어지거나 틀리면 누가 곤란해지나요?</div>
+    <textarea class="ans sm" name="E2.who" rows="1" aria-label="E2 곤란해지는 사람" data-label="늦어지거나 틀리면 곤란해지는 사람"></textarea>
+  </div>
+  <div class="q item" data-id="E3" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E3</span><span class="qt">얼마나 자주 하시나요?</span></div>
+    <ul class="opts" role="group" aria-label="E3 빈도" data-type="radio" data-label="빈도">
+      <li><label><input type="radio" name="E3.freq" value="매일"> 매일</label></li>
+      <li><label><input type="radio" name="E3.freq" value="매주"> 매주</label></li>
+      <li><label><input type="radio" name="E3.freq" value="매월"> 매월</label></li>
+      <li><label><input type="radio" name="E3.freq" value="특정 시기에 몰림"> 특정 시기에 몰림</label></li>
+      <li><label><input type="radio" name="E3.freq" value="수시"> 수시</label></li>
+    </ul>
+    <div class="ans-label">한 번 할 때 걸리는 시간</div>
+    <ul class="opts" role="group" aria-label="E3 한 번에 걸리는 시간" data-type="radio" data-label="한 번에 걸리는 시간">
+      <li><label><input type="radio" name="E3.timec" value="1시간 이내"> 1시간 이내</label></li>
+      <li><label><input type="radio" name="E3.timec" value="1시간에서 반나절"> 1시간에서 반나절</label></li>
+      <li><label><input type="radio" name="E3.timec" value="하루 정도"> 하루 정도</label></li>
+      <li><label><input type="radio" name="E3.timec" value="며칠 이상"> 며칠 이상</label></li>
+      <li><label><input type="radio" name="E3.timec" value="잘 모르겠음"> 잘 모르겠음</label></li>
+    </ul>
+    <div class="ans-label">숫자로 아시면 <span class="h">(대략)</span></div>
+    <textarea class="ans sm" name="E3.time" rows="1" aria-label="E3 걸리는 시간 숫자" data-label="걸리는 시간 숫자"></textarea>
+  </div>
+  <div class="q item" data-id="E4" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E4</span><span class="qt">무엇을 보고 이 문제를 알게 되셨나요?</span></div>
+    <ul class="opts" role="group" aria-label="E4 선택지" data-type="checkbox" data-label="문제를 알게 된 근거">
+      <li><label><input type="checkbox" name="E4.choice1" value="사용자·고객의 불만이나 문의"> 사용자·고객의 불만이나 문의</label></li>
+      <li><label><input type="checkbox" name="E4.choice1" value="장애·오류 신고"> 장애·오류 신고</label></li>
+      <li><label><input type="checkbox" name="E4.choice1" value="내부 개선 요청"> 내부 개선 요청</label></li>
+      <li><label><input type="checkbox" name="E4.choice1" value="지표(처리 시간·오류율·이탈 등)"> 지표(처리 시간·오류율·이탈 등)</label></li>
+      <li><label><input type="checkbox" name="E4.choice1" value="직접 겪음"> 직접 겪음</label></li>
+      <li><label><input type="checkbox" name="E4.choice1" value="기타"> 기타</label><input type="text" class="etc" name="E4.choice1.etc" placeholder="직접 입력" aria-label="E4 기타 직접 입력"></li>
+    </ul>
+    <div class="ans-label">조금 더 적어 주실 것 <span class="h">(자주 들어오는 불만이나 요청, 대략의 건수나 수치)</span></div>
+    <textarea class="ans sm" name="E4.text1" rows="2" aria-label="E4 근거와 대략의 수치" data-label="근거와 대략의 수치"></textarea>
+  </div>
+  <div class="q item" data-id="E5" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E5</span><span class="qt">그 서비스나 시스템 밖에서 따로 하고 있는 일이 있나요? 있다면 왜 그렇게 하게 되었나요?</span></div>
+    <textarea class="ans sm" name="E5.text1" rows="2" aria-label="E5 따로 하는 일과 그 이유" data-label="따로 하는 일과 그 이유" placeholder="예: 급한 발주는 화면에 입력하기 전에 전화로 먼저 알린다. 화면으로는 승인까지 하루가 걸려서"></textarea>
+    <div class="ans-label">개선을 시도해 보셨다면 무엇을 했고, 왜 멈췄나요?</div>
+    <textarea class="ans sm" name="E5.tried" rows="1" aria-label="E5 해 본 개선 시도와 멈춘 이유" data-label="해 본 개선 시도와 멈춘 이유"></textarea>
+    <details class="why"><summary>왜 여쭙나요</summary><div class="body">비효율적으로 보이는 방식에도 규정이나 예외 처리 같은 이유가 담겨 있는 경우가 많습니다. 워크숍에서는 그 이유를 살리면서 바꿀 방법을 함께 찾습니다.</div></details>
+  </div>
+  <div class="q item" data-id="E6" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E6</span><span class="qt">개선하더라도 그대로 두어야 하는 것이 있나요? 연동된 시스템, 규정, 승인 절차처럼 바꿀 수 없는 것을 적어 주세요.</span></div>
+    <textarea class="ans sm" name="E6.text1" rows="2" aria-label="E6 답변" placeholder="예: 발주 데이터는 지금의 ERP에 그대로 남아야 한다. 일정 금액 이상은 지역 담당자 승인이 필요하다"></textarea>
+  </div>
+  <div class="q item" data-id="E7" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E7</span><span class="qt">개선되면 무엇이 달라지나요? 그걸 어떻게 알 수 있을까요?</span></div>
+    <textarea class="ans sm" name="E7.text1" rows="2" aria-label="E7 답변" placeholder="예: 발주부터 협력사 전달까지 이틀 걸리던 것이 반나절로 준다. 시스템의 처리 시각으로 확인할 수 있다"></textarea>
+  </div>
+  <div class="q item" data-id="E8" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E8</span><span class="qt">이미 생각해 두신 개선안이 있다면 적어 주세요. <span class="muted" style="font-weight:400">(선택)</span></span></div>
+    <textarea class="ans sm" name="E8.text1" rows="2" aria-label="E8 답변"></textarea>
+    <details class="why"><summary>왜 여쭙나요</summary><div class="body">워크숍에서는 이 개선안을 검증 전 아이디어로 두고, 앞에 적으신 문제를 푸는지 함께 확인합니다.</div></details>
+  </div>
+  <div class="q item" data-id="E9" data-group="개선하려는 서비스·업무 흐름">
+    <div class="qh"><span class="qid">E9</span><span class="qt">이 서비스나 업무에 대해 팀에서 자주 나오는 말이 있다면 다듬지 않고 그대로 적어 주세요.</span></div>
+    <textarea class="ans sm" name="E9.text1" rows="1" aria-label="E9 답변" placeholder="예: &quot;급한 건 그냥 전화하는 게 빨라요&quot;"></textarea>
+  </div>
+</section>
+<!-- /type -->
+
 <section id="files" data-toc="다룰 자료와 보내 주실 자료">
   <div class="sec-no"></div>
   <h2>다룰 자료와 보내 주실 자료</h2>
@@ -503,7 +587,11 @@ window.FORM_CONFIG = {
     problem: { name: '풀고 싶은 문제', topic: '이번에 함께 보는 문제',
       lead: '풀고 싶으신 문제 하나를 워크숍에서 깊게 다루려고 합니다. 최근에 실제로 겪으신 일 하나를 따라가며 여쭙습니다.',
       en: { name: 'A problem to solve', topic: 'The problem we will look at together',
-        lead: 'We will dig into one problem you want to solve at the workshop. We ask by following one thing you actually went through recently.' } }
+        lead: 'We will dig into one problem you want to solve at the workshop. We ask by following one thing you actually went through recently.' } },
+    existing: { name: '개선하고 싶은 서비스', topic: '이번에 함께 보는 서비스·업무 흐름',
+      lead: '이미 쓰고 있는 서비스·제품·업무 흐름 하나를 개선하려고 합니다. 고칠 방법보다 지금 어떻게 돌아가고 어디서 막히는지를 먼저 여쭙니다.',
+      en: { name: 'A service to improve', topic: 'The service or workflow we will look at together',
+        lead: 'We will work on improving one service, product, or workflow you already use. Before how to fix it, we ask how it runs today and where it gets stuck.' } }
   };
   /** One field of a TYPES entry in the current language. */
   function tt(t, k) { return LANG === 'en' ? t.en[k] : t[k]; }
@@ -556,7 +644,7 @@ window.FORM_CONFIG = {
       "풀고 싶은 문제": "A problem to solve",
       "해결하고 싶은 구체적인 문제가 하나 있을 때": "When there is one specific problem you want to solve",
       "아직 종류를 고르지 않으셨습니다.": "You have not chosen a type yet.",
-      "세 가지 중 하나를 골라야 이번 워크숍의 핵심 질문이 아래에 나옵니다. 고르지 않으면 공통 질문만 보이고, 그 답만 저장됩니다.": "The key questions for this workshop appear below only after you choose one of the three. Without a choice, only the common questions are shown and only those answers are saved.",
+      "네 가지 중 하나를 골라야 이번 워크숍의 핵심 질문이 아래에 나옵니다. 고르지 않으면 공통 질문만 보이고, 그 답만 저장됩니다.": "The key questions for this workshop appear below only after you choose one of the four. Without a choice, only the common questions are shown and only those answers are saved.",
       "작성하시는 분과 팀 업무": "About you and your team's work",
       "팀이 하는 일을 처음 듣는 사람에게 설명하듯 적어 주세요.": "Describe what your team does as if explaining it to someone hearing about it for the first time.",
       "작성하시는 분": "About you",
@@ -700,7 +788,48 @@ window.FORM_CONFIG = {
       "이번에 함께 보는 일": "The work we will look at together",
       "이번에 함께 보는 구상": "The idea we will look at together",
       "이번에 함께 보는 문제": "The problem we will look at together",
-      "가장 시간이 많이 드는 일": "The most time-consuming task"
+      "가장 시간이 많이 드는 일": "The most time-consuming task",
+      "개선하고 싶은 서비스": "A service to improve",
+      "이미 쓰고 있는 서비스·제품·업무 흐름 가운데 개선할 대상이 정해져 있을 때": "When you have already decided which service, product, or workflow you use today to improve",
+      "개선하려는 서비스·업무 흐름": "The service or workflow to improve",
+      "이미 쓰고 있는 서비스·제품·업무 흐름 하나를 두고 여쭙니다. 고칠 방법보다 지금 어떻게 돌아가고 어디서 막히는지를 먼저 여쭙니다. \"보통은\"보다 \"지난번에는\"으로 적어 주시면 더 정확합니다.": "These questions are about one service, product, or workflow you already use. Before how to fix it, we ask how it runs today and where it gets stuck. \"Last time, I…\" is more accurate than \"Usually, we…\".",
+      "지금 화면의 캡처가 있으면 아래 \"보내 주실 자료\"에서 화면 캡처를 골라 함께 보내 주세요. 개인정보와 실제 고객 정보는 가려 주세요.": "If you have screenshots of the current screens, choose Screenshots under \"Materials to send\" below and send them along. Please mask personal information and real customer details.",
+      "위 대상을 내 말로 한두 문장으로 적어 주세요.": "Describe the service or workflow above in your own words, in one or two sentences.",
+      "개선하려는 서비스·제품·업무 흐름이 무엇인지 한두 문장으로 적어 주세요.": "Describe the service, product, or workflow you want to improve in one or two sentences.",
+      "개선하려는 대상": "What to improve",
+      "예: 매장에서 본사로 올리는 발주 요청 화면과 그 뒤의 승인 흐름": "e.g. The order request screen stores use to send orders to headquarters, and the approval flow after it",
+      "주로 누가, 어떤 상황에서 쓰나요?": "Who mainly uses it, and in what situation?",
+      "쓰는 분과 쓰는 상황": "Users and when they use it",
+      "쓰는 분 인원": "Number of users",
+      "지난번에 그 일을 처음부터 끝까지 어떻게 거쳤는지 순서대로 적어 주세요. 단계마다 누가, 어떤 시스템에서 했는지 적어 주시면 됩니다.": "Describe, step by step, how it went from start to finish last time. For each step, note who did it and in which system.",
+      "지난번에 거친 순서": "Steps taken last time",
+      "예: ① 매장 담당자가 발주 화면에 입력 ② 기준 수량을 넘으면 메신저로 지역 담당자에게 따로 알림 ③ 지역 담당자가 승인 ④ 본사 담당자가 엑셀로 다시 모아 협력사에 전달": "e.g. ① The store manager enters the order on the order screen ② If it exceeds the standard quantity, they message the regional manager separately ③ The regional manager approves ④ A headquarters staff member gathers the orders again in Excel and sends them to suppliers",
+      "그중 막히거나 손이 가장 많이 가는 단계와 그 이유": "The step where it gets stuck or takes the most effort, and why",
+      "막히거나 손이 가장 많이 가는 단계와 이유": "Where it gets stuck or takes the most effort, and why",
+      "무엇을 보고 이 문제를 알게 되셨나요?": "What made you aware of this problem?",
+      "문제를 알게 된 근거": "How the problem became known",
+      "사용자·고객의 불만이나 문의": "Complaints or questions from users or customers",
+      "장애·오류 신고": "Incident or error reports",
+      "내부 개선 요청": "Internal improvement requests",
+      "지표(처리 시간·오류율·이탈 등)": "Metrics (processing time, error rate, drop-off, etc.)",
+      "직접 겪음": "Experienced it myself",
+      "(자주 들어오는 불만이나 요청, 대략의 건수나 수치)": "(complaints or requests that come up often, rough counts or figures)",
+      "근거와 대략의 수치": "Evidence and rough figures",
+      "그 서비스나 시스템 밖에서 따로 하고 있는 일이 있나요? 있다면 왜 그렇게 하게 되었나요?": "Is there anything you do separately, outside that service or system? If so, how did it come to be done that way?",
+      "따로 하는 일과 그 이유": "What is done separately, and why",
+      "예: 급한 발주는 화면에 입력하기 전에 전화로 먼저 알린다. 화면으로는 승인까지 하루가 걸려서": "e.g. Urgent orders are phoned in before being entered on the screen, because approval through the screen takes a day",
+      "개선을 시도해 보셨다면 무엇을 했고, 왜 멈췄나요?": "If you tried to improve it, what did you do, and why did it stop?",
+      "해 본 개선 시도와 멈춘 이유": "Improvement attempts and why they stopped",
+      "비효율적으로 보이는 방식에도 규정이나 예외 처리 같은 이유가 담겨 있는 경우가 많습니다. 워크숍에서는 그 이유를 살리면서 바꿀 방법을 함께 찾습니다.": "Ways of working that look inefficient often carry a reason, such as a policy or an exception to handle. At the workshop we look together for a way to change things that keeps that reason intact.",
+      "개선하더라도 그대로 두어야 하는 것이 있나요? 연동된 시스템, 규정, 승인 절차처럼 바꿀 수 없는 것을 적어 주세요.": "Is there anything that must stay as it is, even after the improvement? List what cannot change, such as connected systems, policies, or approval steps.",
+      "예: 발주 데이터는 지금의 ERP에 그대로 남아야 한다. 일정 금액 이상은 지역 담당자 승인이 필요하다": "e.g. Order data must stay in the current ERP. Orders above a certain amount need the regional manager's approval",
+      "개선되면 무엇이 달라지나요? 그걸 어떻게 알 수 있을까요?": "Once it is improved, what changes? How could you tell?",
+      "예: 발주부터 협력사 전달까지 이틀 걸리던 것이 반나절로 준다. 시스템의 처리 시각으로 확인할 수 있다": "e.g. The two days from order to supplier drop to half a day. We can check it with the processing times in the system",
+      "이미 생각해 두신 개선안이 있다면 적어 주세요.": "If you already have an improvement in mind, describe it.",
+      "워크숍에서는 이 개선안을 검증 전 아이디어로 두고, 앞에 적으신 문제를 푸는지 함께 확인합니다.": "At the workshop we treat this improvement as not yet validated, and check together whether it solves the problems you described above.",
+      "이 서비스나 업무에 대해 팀에서 자주 나오는 말이 있다면 다듬지 않고 그대로 적어 주세요.": "If your team often says something about this service or work, write it down as is, without polishing.",
+      "예: \"급한 건 그냥 전화하는 게 빨라요\"": "e.g. \"For anything urgent, it's faster to just call\"",
+      "이번에 함께 보는 서비스·업무 흐름": "The service or workflow we will look at together"
   };
   var LANG_STORE = STORE + '|lang';
   var I18N_ATTRS = ['placeholder', 'aria-label', 'data-label', 'data-topic', 'data-toc', 'data-group'];

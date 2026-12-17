@@ -86,7 +86,7 @@ export interface InputFile {
   size?: number;
 }
 
-const TYPES: FormType[] = ["improve", "build", "problem"];
+const TYPES: FormType[] = ["improve", "build", "problem", "existing"];
 
 /** The role is already in the respondents table; older forms (v1–v3) also asked for a name here,
  *  which must not be carried into a file the whole team will read. */
@@ -102,31 +102,37 @@ const THEMES: { key: ThemeKey; sources: Partial<Record<FormType, Source[]>> }[] 
     improve: [{ item: "H1", fields: ["H1.what"] }],
     problem: [{ item: "K1" }],
     build: [{ item: "N4" }],
+    existing: [{ item: "E1", fields: ["E1.what"] }],
   } },
   { key: "episode", sources: {
     improve: [{ item: "H1", fields: ["H1.steps", "H1.hard"] }],
     problem: [{ item: "K2" }],
     build: [{ item: "N2" }],
+    existing: [{ item: "E2", fields: ["E2.steps", "E2.hard"] }],
   } },
   { key: "load", sources: {
     improve: [{ item: "H1", fields: ["H1.freq", "H1.timec", "H1.time"] }],
     problem: [{ item: "K3" }],
+    existing: [{ item: "E3" }],
   } },
   { key: "who", sources: {
     improve: [{ item: "H1", fields: ["H1.who"] }],
     problem: [{ item: "K4" }],
     build: [{ item: "N1" }],
+    existing: [{ item: "E1", fields: ["E1.users", "E1.count"] }, { item: "E2", fields: ["E2.who"] }],
   } },
   { key: "now", sources: {
     improve: [{ item: "H1", fields: ["H1.now", "H1.tried"] }],
     problem: [{ item: "K5" }],
     build: [{ item: "N3" }],
+    existing: [{ item: "E5" }],
   } },
   { key: "cause", sources: { problem: [{ item: "K6" }] } },
-  { key: "outcome", sources: { problem: [{ item: "K7" }], build: [{ item: "N6" }] } },
+  { key: "outcome", sources: { problem: [{ item: "K7" }], build: [{ item: "N6" }], existing: [{ item: "E7" }] } },
   { key: "quote", sources: {
     improve: [{ item: "H1", fields: ["H1.quote"] }],
     problem: [{ item: "K10" }],
+    existing: [{ item: "E9" }],
   } },
 ];
 
@@ -141,41 +147,50 @@ const AREAS: { key: AreaKey; stage: StageKey; sources: Partial<Record<FormType |
     improve: [{ item: "H1", fields: ["H1.what", "H1.hard"] }, { item: "H2" }],
     problem: [{ item: "K1" }],
     build: [{ item: "N2" }],
+    existing: [{ item: "E1", fields: ["E1.what"] }, { item: "E2", fields: ["E2.hard"] }],
   } },
   { key: "customers", stage: "context", sources: { common: [{ item: "B1" }] } },
   { key: "approach", stage: "context", sources: {
     improve: [{ item: "H1", fields: ["H1.now", "H1.tried"] }],
     problem: [{ item: "K5" }],
     build: [{ item: "N3" }],
+    existing: [{ item: "E2", fields: ["E2.steps"] }, { item: "E5" }],
   } },
   { key: "segment", stage: "pain", sources: {
     improve: [{ item: "H1", fields: ["H1.who"] }],
     problem: [{ item: "K4", fields: ["K4.text1"] }],
     build: [{ item: "N1", fields: ["N1.text1"] }],
+    existing: [{ item: "E1", fields: ["E1.users"] }, { item: "E2", fields: ["E2.who"] }],
   } },
   { key: "problem", stage: "pain", sources: {
     improve: [{ item: "H1", fields: ["H1.what", "H1.steps", "H1.hard"] }],
     problem: [{ item: "K1" }, { item: "K2" }],
     build: [{ item: "N2" }],
+    existing: [{ item: "E2", fields: ["E2.steps", "E2.hard"] }, { item: "E4" }],
   } },
   { key: "workaround", stage: "pain", sources: {
     improve: [{ item: "H1", fields: ["H1.now", "H1.tried"] }],
     problem: [{ item: "K5" }],
     build: [{ item: "N3" }],
+    existing: [{ item: "E5" }],
   } },
   { key: "severity", stage: "pain", sources: {
     improve: [{ item: "H1", fields: ["H1.freq", "H1.timec", "H1.time"] }],
     problem: [{ item: "K3" }],
+    existing: [{ item: "E3" }, { item: "E4", fields: ["E4.text1"] }],
   } },
-  // Only "what changes when it works". The idea to build (N4) and its must-haves (N7) are the
-  // team's solution, a hypothesis the form deliberately keeps apart from the customer's view.
+  // Only "what changes when it works". The idea to build (N4), its must-haves (N7), and an
+  // improvement already in mind (E8) are the team's solution, a hypothesis the form deliberately
+  // keeps apart from the customer's view.
   { key: "ideal", stage: "pain", sources: {
     problem: [{ item: "K7" }],
     build: [{ item: "N6" }],
+    existing: [{ item: "E7" }],
   } },
   { key: "market", stage: "pain", sources: {
     problem: [{ item: "K4", fields: ["K4.text2"] }],
     build: [{ item: "N1", fields: ["N1.text2"] }],
+    existing: [{ item: "E1", fields: ["E1.count"] }],
   } },
   { key: "pay", stage: "pain", sources: {} },
   // Tool names in K5/N3 say what is in use, not how alternatives fall short, so this is not asked.
@@ -373,10 +388,11 @@ function mergedOrder(responses: Response[]): string[] {
   return order;
 }
 
-/** The team's own solution — the idea to build and its must-haves. The form tells respondents the
- *  workshop treats it as an unvalidated idea; marking it where it is quoted keeps the agent from
- *  reading it as what the customer needs. */
-const HYPOTHESIS_ITEMS = new Set(["N4", "N7"]);
+/** The team's own solution — the idea to build and its must-haves, and an improvement already in
+ *  mind for an existing service. The form tells respondents the workshop treats it as an
+ *  unvalidated idea; marking it where it is quoted keeps the agent from reading it as what the
+ *  customer needs. */
+const HYPOTHESIS_ITEMS = new Set(["N4", "N7", "E8"]);
 
 /** "K4 · question", so a question number in the coverage table can be found in the file, with the
  *  hypothesis mark on the team's idea in every layout (single type or grouped by theme). */
@@ -584,6 +600,7 @@ export function buildPrompt(c: Collection, lang: Locale): string {
   if (ideas) lines.push(PROMPT.idea[lang]);
   // Comparing needs at least two ideas.
   if (ideas > 1) lines.push(PROMPT.ideaCompare[lang]);
+  if (rs.some((r) => r.type === "existing")) lines.push(PROMPT.existing[lang]);
   lines.push(PROMPT.inference[lang], PROMPT.r8[lang]);
   return lines.join("\n") + "\n";
 }

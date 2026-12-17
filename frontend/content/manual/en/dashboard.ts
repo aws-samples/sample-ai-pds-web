@@ -52,16 +52,21 @@ send with it. Nothing is summarized or edited, and the files are read in this br
 
 - When the same person saved again after editing, only the latest file is used.
 - Files about a different topic, customer, or team cannot be mixed. Different chosen types (work
-  improvement / something to build / a problem to solve) are fine — that is a split in how the team frames
+  improvement / something to build / a problem to solve / a service to improve) are fine — that is a split in how the team frames
   the work, so similar questions are grouped side by side.
 - The **Answers per Envision mandatory area** table near the top of the collected file shows how many
   respondents answered each area Envision must cover, and which areas the form never asks about (for
   example, willingness to pay). It only counts whether there is an answer; use it before the workshop to see
   where more questions are needed. The prompt carries only what the table can prove: the areas the form
   never asks about, and those it asked that nobody answered.
-- In "something to build" answers, the idea and its must-haves are marked **the team's idea · an
-  unvalidated hypothesis**. So that the team's solution is not read as the customer's need, the prompt also
-  asks the agent to draw the customer's problem from the other answers and record the idea as a hypothesis.
+- In "something to build" answers, the idea and its must-haves, and in "a service to improve" answers, an
+  improvement already in mind, are marked **the team's idea · an unvalidated hypothesis**. So that the team's
+  solution is not read as the customer's need, the prompt also asks the agent to draw the customer's problem
+  from the other answers and record the idea as a hypothesis.
+- Choose "a service to improve" when improving a service or workflow already in use. It asks for the steps
+  taken today and where they get stuck, what is done separately outside the system and why, and the
+  constraints that cannot change. The prompt asks the agent to treat the current flow as the solution the
+  customer uses today, and the reasons behind the separate work as requirements to keep when it changes.
 
 Use them after starting AI-PLC in the Workspace with **Path A** and answering **A (describe it in your own
 words)** when asked how you want to provide business context. In your next message, attach the collected

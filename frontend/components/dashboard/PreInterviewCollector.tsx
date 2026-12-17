@@ -36,6 +36,7 @@ const TYPE_KEY = {
   improve: "preInterview.type.improve",
   build: "preInterview.type.build",
   problem: "preInterview.type.problem",
+  existing: "preInterview.type.existing",
   "": "preInterview.type.none",
 } as const;
 
