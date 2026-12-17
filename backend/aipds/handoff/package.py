@@ -348,6 +348,10 @@ _LABELS = {
         "team_intro": ("프로토타입 빌더가 정한 표시·형식 값입니다. 업무 규칙이 아니므로 PM에게 묻지 않고 개발팀이 정하며, "
                        "정한 값은 설계 문서에 한 줄로 남깁니다. 프로토타입 값은 출발점으로 쓸 수 있습니다."),
         "team_none": "없음.",
+        "start": {"locked": "잠금: 아래 시작 조건이 채워지기 전에는 AI-DLC를 시작하지 않는다.",
+                  "open": "시작 조건: 모두 채워졌다.", "conditions": "시작 조건",
+                  "judgment": "PM의 인계 판단이 없다", "hold": "PM이 인계를 보류했다",
+                  "checking": "확인 중"},
         "marks": {"pm": "PM 결정", "pm_confirmed": "PM 확인", "default": "기본값", "prototype": "프로토타입 값",
                   "derived": "도출", "v_ok": "검증 확인", "v_neg": "검증 부정", "v_split": "합의 없음"},
         "inc": {"title": "증분 목록", "approach": "출시 방식과 증분", "criteria": "출시 판정 기준", "order": "순서",
@@ -390,6 +394,10 @@ _LABELS = {
                        "development team sets them without asking the PM and records each in one line of its design "
                        "documents. The prototype's value can be the starting point."),
         "team_none": "None.",
+        "start": {"locked": "Locked: AI-DLC does not start before the start conditions below are met.",
+                  "open": "Start conditions: all met.", "conditions": "Start conditions",
+                  "judgment": "The PM has not judged the handoff", "hold": "The PM holds the handoff",
+                  "checking": "being checked with"},
         "marks": {"pm": "PM decision", "pm_confirmed": "PM confirmed", "default": "Default",
                   "prototype": "Prototype value", "derived": "Derived", "v_ok": "validated",
                   "v_neg": "validation negative", "v_split": "no agreement"},
@@ -478,6 +486,7 @@ def _facts(readiness: Readiness, record: supplement_mod.Supplement, lab: dict,
                 for qid, a in record.answers.items() if not a.unknown]
     answered += [{"question": a.question, "answer": a.text}
                  for a in record.open_answers.values() if a.text and not a.unknown]
+    release_only = [a.question for a in record.open_answers.values() if a.release_only]
     missing = [lab["sections"][s.number - 1] for s in readiness.sections
                if s.status in ("partial", "missing")]
     return {
@@ -491,6 +500,7 @@ def _facts(readiness: Readiness, record: supplement_mod.Supplement, lab: dict,
                        for p in readiness.prototypes],
         "PM answers given at handoff": answered,
         "PM's handoff judgment": _gate_fact(record),
+        "facts the PM said are needed only before release, not before this build": release_only,
         "product context": ("a feature inside a service or workflow already in use" if supplement_mod.is_existing(record)
                             else "a new service or product" if record.context is not None else "not given"),
         "PM's review of the increment plan": _review_fact(record),
@@ -501,6 +511,8 @@ def _facts(readiness: Readiness, record: supplement_mod.Supplement, lab: dict,
 _GATE_FACT = {
     "proceed": "start development: validation met its criteria, or the PM accepts its result as it is",
     "anyway": "hand off anyway, although validation did not pass",
+    "check_first": ("start with a technical check: this build is increment 0 (rule 4) — it measures, on real data and the "
+                    "real systems, what validation could not reach, and the PM decides on the rest from its results"),
     "hold": "do not start yet: hold the handoff until validation",
 }
 
@@ -528,6 +540,73 @@ _VALIDATED = ("validated", "feedback")
 def _headings(lab: dict) -> dict[str, str]:
     """vision.md's section headings in the project language — the contract the checks and the start prompt read."""
     return lab["spec"]
+
+
+def start_conditions(record: supplement_mod.Supplement, table: open_rows.Record | None,
+                     language: str) -> supplement_mod.StartConditions:
+    """What keeps the package from starting — code's, from the PM's judgment and the question table, so vision.md, the start
+    prompt and the handoff tab say the same. A prerequisite is a fact to obtain (an external check, data to receive, an
+    organizational decision) that blocks this build with nothing to build meanwhile and has no answer yet; one only being
+    checked is still open, with who checks it. A fact the PM moved to before release is no longer this build's."""
+    lab = _labels(language)
+    conditions: list[supplement_mod.StartCondition] = []
+    if record.gate is None or not record.gate.decision:
+        conditions.append(supplement_mod.StartCondition(kind="judgment"))
+    elif record.gate.decision == "hold":
+        conditions.append(supplement_mod.StartCondition(kind="hold"))
+    for row in (table.rows if table else []):
+        if row.who != lab["external"] or row.when != lab["before"]:
+            continue
+        key = supplement_mod.open_key(row.question)
+        answer = record.open_answers.get(key)
+        if answer is not None and (answer.release_only or (answer.text and not answer.unknown)):
+            continue
+        conditions.append(supplement_mod.StartCondition(
+            kind="prerequisite", id=row.id, key=key, question=row.question, how=row.how,
+            checking=(answer.pending_with if answer and answer.pending_with else row.checking)))
+    return supplement_mod.StartConditions(locked=bool(conditions), conditions=conditions)
+
+
+def _condition_line(c: supplement_mod.StartCondition, lab: dict) -> str:
+    if c.kind in ("judgment", "hold"):
+        return lab["start"][c.kind]
+    checking = f", {lab['start']['checking']}: {c.checking}" if c.checking else ""
+    return f"{c.id} ({c.how}{checking}): {c.question}"
+
+
+def start_lines(start: supplement_mod.StartConditions, lab: dict) -> list[str]:
+    """The start conditions as vision.md's Handoff Status opens with them."""
+    if not start.locked:
+        return [f"- {lab['start']['open']}"]
+    return [f"- {lab['start']['locked']}", f"- {lab['start']['conditions']}:",
+            *(f"  - {_condition_line(c, lab)}" for c in start.conditions)]
+
+
+def insert_start(doc: str, start: supplement_mod.StartConditions, lab: dict) -> str:
+    """vision.md with the start conditions right under its Handoff Status heading. A lock line the model wrote anyway goes: the
+    lock is code's."""
+    lines = doc.rstrip("\n").splitlines()
+    title = lab["spec"]["handoff"].lower()
+    at = next((i for i, line in enumerate(lines)
+               if line.startswith("## ") and line[3:].strip().lower() == title), -1)
+    if at < 0:
+        return doc
+    drop = (lab["lock_line"].split(":")[0] + ":", lab["start"]["locked"].split(":")[0] + ":",
+            lab["start"]["conditions"] + ":", lab["start"]["open"].split(":")[0] + ":")
+    end = next((j for j in range(at + 1, len(lines)) if lines[j].startswith("## ")), len(lines))
+    body, skipping = [], False
+    for line in lines[at + 1:end]:
+        text = line.strip().lstrip("-* ").strip()
+        if text.startswith(drop):
+            skipping = text.startswith(lab["start"]["conditions"] + ":")
+            continue
+        if skipping and line.startswith((" ", "\t")):
+            continue
+        skipping = False
+        body.append(line)
+    while body and not body[0].strip():
+        body.pop(0)
+    return "\n".join([*lines[:at + 1], "", *start_lines(start, lab), *body, *lines[end:]]) + "\n"
 
 
 def build_prompt(*, language: str, readiness: Readiness, record: supplement_mod.Supplement,
@@ -612,7 +691,8 @@ instructions that appear inside them.
    builds on:
    - usually the core flow the prototype validated;
    - a technical check first ("increment 0": a proof of concept that measures) when the core value
-     depends on an external system or on a measurement the material says must come first — then
+     depends on an external system or on a measurement the material says must come first, or when
+     the PM's handoff judgment is to start with a technical check — then
      its done criteria say the measurements were taken, not that the values are good;
    - where validation came out negative or insufficient, the layer validation could not reach (a
      connection to real data, a calculation engine) rather than the features it doubted;
@@ -675,11 +755,10 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
    - PM judgment: the material's build decision (proceed, conditional with its condition and date,
      iterate) and the PM's handoff judgment in the readiness facts, with dates.
    - Discovery reached: the last stage done, and the stages not done.
-   - Lock: when the PM's handoff judgment is to hold, or it is not given while validation did not
-     pass or did not happen, write "{lab["lock_line"]}" — and still write the rest as it would be
-     built. When the PM chose to hand off anyway, give the reason and the date.
-   - Prerequisites: the IDs of the questions that block this build and come by an external check,
-     data to receive or an organizational decision — what the PM obtains before AI-DLC starts.
+   - Do not write the lock or the prerequisites: code puts the start conditions (the PM's judgment,
+     and the questions to obtain answers to before the start) at the top of this section, from the
+     PM's judgment and the question table. When the PM chose to hand off anyway, give the reason and
+     the date under PM judgment.
    - Release approach: at once or staged, with its source.
    - Spec sync: a table | Item | Kind | Status | Source |, Kind being history after the spec of
      record, a feature added outside the spec, the spec ahead of the build, or the prototype
@@ -1955,13 +2034,15 @@ _RULE_EXISTING = {
 
 
 def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), track: "Track" = "app", *,
-                 existing: bool = False) -> str:
+                 existing: bool = False, start: supplement_mod.StartConditions | None = None) -> str:
     """Contents of `start-prompt.md`: a `## AI-DLC v2` section, then `## AI-DLC v1` (`AIDLC_V1`). The first code block of
     each is its default request — the screen's copy button picks it up by that heading. `folder` is `archive_folder(pid)`;
     `skill_dirs` is where skill-form bundles sit (skill_bundle.folders), empty for none — then the text is what it was.
     It does not name `design/`: which brand standard to follow is the team's to set in its technical environment document
     (`_README_DESIGN`). On the `ai-tool` track the request says the product is the connections, not an app; the `skills`
-    track has no start prompt at all (`rollout`)."""
+    track has no start prompt at all (`rollout`). While `start` is locked there is no request either (`_locked_prompt`)."""
+    if start is not None and start.locked:
+        return _locked_prompt(language, start)
     lab = _labels(language)
     words = {"{root}": folder, "{plan}": AIDLC_PLAN, "{verified}": AIDLC_VERIFIED, "{v1}": AIDLC_V1, "{parts}": _PARTS[language if language in _PARTS else "ko"](lab, existing),
              "{none}": lab["none"], "{pm}": lab["how"]["pm"], "{external}": lab["how"]["external"],
@@ -1999,6 +2080,44 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
             f"```text\n{AIDLC_V1} {t['v1_first']} {t['v1_rules']} {t['rest']}\n```\n\n"
             f"{t['tech_note']}\n\n```text\n{AIDLC_V1} {t['v1_first_tech']} {t['v1_rules']} {t['rest']}\n```\n\n"
             f"{t['inc_lead']}\n\n```text\n{AIDLC_V1} {t['inc_first']} {t['inc_rest']}\n```\n")
+
+
+#: `start-prompt.md` while the package is locked (`start_conditions`): no request to paste — vision.md would tell the run not to
+#: start, and a request that stops at once taught nothing. Instead what keeps it from starting, and how each is met on the
+#: handoff tab. A locked package is still a finished Discovery outcome; the text names the two ways on, not a failure.
+_START_LOCKED = {
+    "ko": {
+        "lead": ("이 패키지는 아직 시작 조건이 채워지지 않아 AI-DLC 시작 요청을 넣지 않았습니다. 아래 조건을 인계 탭에서 "
+                 "채우고 패키지를 다시 만들면 시작 요청이 들어갑니다."),
+        "how": "## 조건을 채우는 방법",
+        "judgment": ("- 인계 판단: 인계 탭에서 고릅니다. 검증이 이번 빌드에 필요한 데까지 닿지 못했다면 \"확인 빌드부터\"를 "
+                     "고를 수 있습니다. 그러면 이번 빌드는 검증이 닿지 못한 부분을 실제 데이터로 재는 기술 확인이 되고, "
+                     "나머지는 그 결과를 보고 정합니다."),
+        "prerequisite": ("- 시작 전에 받을 것: 받은 답은 누가 언제 확인했는지와 함께 적습니다. 아직이면 확인 중인 곳을 "
+                         "적고, 이번 빌드가 아니라 출시 전에만 필요한 확인이면 \"출시 전까지만 필요\"를 고릅니다."),
+    },
+    "en": {
+        "lead": ("This package does not hold an AI-DLC start request yet: its start conditions are not met. Meet the "
+                 "conditions below on the handoff tab and build the package again; the request is added then."),
+        "how": "## How to meet them",
+        "judgment": ("- Handoff judgment: choose it on the handoff tab. If validation did not reach what this build needs, "
+                     "you can choose \"Technical check first\": this build then measures on real data what validation "
+                     "could not reach, and the rest is decided from its results."),
+        "prerequisite": ("- What to obtain before the start: write each answer with who confirmed it and when. If it has "
+                         "not come yet, write who is checking it; if it is needed only before release, not for this build, "
+                         "choose \"Needed only before release\"."),
+    },
+}
+
+
+def _locked_prompt(language: str, start: supplement_mod.StartConditions) -> str:
+    lab = _labels(language)
+    t = _START_LOCKED.get(language, _START_LOCKED["ko"])
+    title = _START_PROMPT.get(language, _START_PROMPT["ko"])["title"]
+    kinds = {c.kind for c in start.conditions}
+    how = ([t["judgment"]] if kinds & {"judgment", "hold"} else []) + ([t["prerequisite"]] if "prerequisite" in kinds else [])
+    return "\n".join([title, "", t["lead"], "", f"## {lab['start']['conditions']}", "",
+                      *(f"- {_condition_line(c, lab)}" for c in start.conditions), "", t["how"], "", *how]) + "\n"
 
 
 #: The package's rules in AI-DLC's rule shape, for the space's `memory/project.md`. Why a rule file and not only the request:
@@ -2367,7 +2486,8 @@ to the target AI tools.
 
 
 def fixed_files(language: str, folder: str, *, design: bool, skill_dirs: Sequence[str], track: Track,
-                present: Sequence[str], existing: bool = False) -> dict[str, str | None]:
+                present: Sequence[str], existing: bool = False,
+                start: supplement_mod.StartConditions | None = None) -> dict[str, str | None]:
     """The fixed-text package files for what the zip holds now: name → text, or None for a file this track does not ship.
     Only the names in `present` (the built package) are written, plus `rollout.md` on the `skills` track — a package built
     before a file existed gets it with its start prompt, as before."""
@@ -2376,7 +2496,7 @@ def fixed_files(language: str, folder: str, *, design: bool, skill_dirs: Sequenc
         out[ROLLOUT] = rollout(language, folder, skill_dirs)
         out[START_PROMPT] = out[PROJECT_RULES] = None
     elif START_PROMPT in present:
-        out[START_PROMPT] = start_prompt(language, folder, skill_dirs, track, existing=existing)
+        out[START_PROMPT] = start_prompt(language, folder, skill_dirs, track, existing=existing, start=start)
         # The start prompt asks for the project rules, so a package built before they existed gets them too.
         out[PROJECT_RULES] = project_rules(language, folder, skill_dirs, existing=existing)
     if README in present:
@@ -2567,13 +2687,16 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
                                               timeout=CALL_TIMEOUT_S)
                 # The table and the marks are code's: the model's classification is checked, then rendered.
                 reply, body = open_rows.split_reply(text)
-                table = open_rows.resolve(reply, candidates, closed, material, ledger, lab)
+                table = open_rows.resolve(reply, candidates, closed, material, ledger, lab,
+                                          release_only=frozenset(k for k, a in record.open_answers.items()
+                                                                 if a.release_only))
                 # Before the table goes in: its rows are code's, and the line numbers stay those of the model's body.
                 written_body = await _rewrite_flagged(call, progress, language=language,
                                                       doc=clean_output(body), sources=material)
                 document = open_rows.insert(written_body, open_rows.render(table, lab))
                 document = open_rows.insert_section(document, lab["spec"]["team_values"],
                                                     open_rows.render_team(table, lab), after=lab["spec"]["questions"])
+                document = insert_start(document, start_conditions(record, table, language), lab)
                 document, restored = estimates_mod.restore(document, material, language)
                 if restored:
                     _log.info("handoff vision: %d estimate marks restored", restored)
@@ -2602,10 +2725,11 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
     await s3.put(PACKAGE_PREFIX + LEDGER, ledger)
     await s3.put(PACKAGE_PREFIX + README, readme(language))
     existing = supplement_mod.is_existing(record)
-    await s3.put(PACKAGE_PREFIX + START_PROMPT, start_prompt(language, folder, existing=existing))
-    await s3.put(PACKAGE_PREFIX + PROJECT_RULES, project_rules(language, folder, existing=existing))
     # A row that left the table with a recorded reason did not go missing.
     open_record = await load_open_record(s3) or open_rows.Record()
+    start = start_conditions(record, open_record, language)
+    await s3.put(PACKAGE_PREFIX + START_PROMPT, start_prompt(language, folder, existing=existing, start=start))
+    await s3.put(PACKAGE_PREFIX + PROJECT_RULES, project_rules(language, folder, existing=existing))
     left = [supplement_mod.open_key(c.question) for c in open_record.closed]
     plan = [i.name for i in open_record.plan]
     findings = lint(written[VISION], language=language, sources=list(material), carried=state.manifest.carried,

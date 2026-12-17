@@ -29,7 +29,8 @@ import { sectionLabel } from "./ReadinessPanel";
 
 /** `custom` is screen state — "직접 입력" was chosen on a question with options. It is not saved.
  *  `pending_with` is the "who is confirming it" of an external-confirmation question. */
-type Draft = Record<string, { text: string; unknown: boolean; custom?: boolean; pending_with?: string }>;
+type Draft = Record<string, { text: string; unknown: boolean; custom?: boolean; pending_with?: string;
+                              release_only?: boolean }>;
 
 function initialDraft(view: SupplementView): Draft {
   const out: Draft = {};
@@ -40,7 +41,7 @@ function initialDraft(view: SupplementView): Draft {
     const text = q.answer?.text ?? "";
     out[q.key] = { text, unknown: q.answer?.unknown ?? false,
                    custom: !!text && !q.options.some((o) => o.text === text),
-                   pending_with: q.answer?.pending_with ?? "" };
+                   pending_with: q.answer?.pending_with ?? "", release_only: q.answer?.release_only ?? false };
   }
   return out;
 }
@@ -49,13 +50,13 @@ const openAll = (view: SupplementView) =>
   [...view.open_questions, ...view.open_deferred, ...view.open_answered];
 
 const filled = (d: Draft[string] | undefined) =>
-  !!d && (d.unknown || !!d.text.trim() || !!d.pending_with?.trim());
+  !!d && (d.unknown || !!d.text.trim() || !!d.pending_with?.trim() || !!d.release_only);
 
 /** The handoff judgment and the plan review as the form holds them. An empty decision is no judgment. */
 export type GateDraft = { decision: GateDecision | ""; reason: string };
 export type ReviewDraft = { confirmed: boolean; note: string };
 
-const GATE_DECISIONS: GateDecision[] = ["proceed", "anyway", "hold"];
+const GATE_DECISIONS: GateDecision[] = ["proceed", "anyway", "check_first", "hold"];
 const PRODUCT_CONTEXTS: ProductContext[] = ["new", "existing"];
 
 export function toUpdate(view: SupplementView, draft: Draft,
@@ -78,7 +79,7 @@ export function toUpdate(view: SupplementView, draft: Draft,
     const d = draft[q.key];
     if (filled(d)) {
       open_answers[q.key] = { question: q.question, text: d.text, unknown: d.unknown,
-                              pending_with: d.pending_with ?? "" };
+                              pending_with: d.pending_with ?? "", ...(d.release_only ? { release_only: true } : {}) };
     }
   }
   return {
@@ -113,6 +114,8 @@ export function SupplementForm({
   const [context, setContext] = useState<ProductContext | "">(() => view.context?.kind ?? "");
   // Handing off anyway needs its reason — the server refuses it without one.
   const gateIncomplete = gate.decision === "anyway" && !gate.reason.trim();
+  // The package is built only after the handoff judgment (server routes/handoff, "judgment_needed").
+  const judgmentMissing = !gate.decision;
   // The decision whose answer is being changed (`file#number`), and the answer picked so far.
   const [revising, setRevising] = useState<string | null>(null);
   const [next, setNext] = useState("");
@@ -233,6 +236,14 @@ export function SupplementForm({
                     className={`w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] disabled:bg-slate-50 ${hint && !options.length ? "" : "mt-2"}`} />
         )}
         {external && (
+          <label className="mt-2 flex items-start gap-1.5 text-xs text-slate-600 cursor-pointer">
+            <input type="checkbox" className="mt-0.5" checked={!!d.release_only} disabled={d.unknown}
+                   onChange={(e) => set(id, { release_only: e.target.checked })} />
+            <span>{t("handoff.supp.external.releaseOnly")}
+              <span className="block text-[11px] text-slate-400">{t("handoff.supp.external.releaseOnlyHint")}</span></span>
+          </label>
+        )}
+        {external && (
           <label className="block mt-2 text-xs text-slate-600">
             {t("handoff.supp.external.pending")}
             <input type="text" value={d.unknown ? "" : d.pending_with ?? ""} disabled={d.unknown}
@@ -268,6 +279,35 @@ export function SupplementForm({
     <section className="max-w-[960px]">
       {/* fieldset disabled: locks every input at once for viewing members. */}
       <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+      {view.start?.locked && (
+        <div role="region" aria-labelledby="start-title"
+             className="bg-amber-50 border border-amber-200 rounded-xl px-[18px] py-3.5 mb-4 text-[13px] text-amber-950">
+          <p id="start-title" className="font-semibold">
+            {t("handoff.supp.start.title").replace("{n}", String(view.start.conditions.length))}
+          </p>
+          <p className="mt-0.5 text-xs text-amber-900">{t("handoff.supp.start.hint")}</p>
+          <ul className="mt-2 pl-5 list-disc space-y-1">
+            {view.start.conditions.map((c) => (
+              <li key={c.kind + c.key}>
+                {c.kind === "prerequisite" ? (
+                  <>
+                    <span className="mr-1.5 text-xs text-amber-800">{c.id}</span>{c.question}
+                    <span className="ml-1.5 text-xs text-amber-800">
+                      {c.how}{c.checking ? ` · ${t("handoff.supp.start.checking")}: ${c.checking}` : ""}
+                    </span>
+                    <span className="block text-xs text-amber-900">{t("handoff.supp.start.prerequisiteDo")}</span>
+                  </>
+                ) : (
+                  <>
+                    {t(c.kind === "hold" ? "handoff.supp.start.hold" : "handoff.supp.start.judgment")}
+                    <span className="block text-xs text-amber-900">{t("handoff.supp.start.judgmentDo")}</span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="bg-white border border-slate-200 rounded-xl px-[18px] py-3.5 mb-4 text-[13px]">
         <b className="text-slate-900">{t("handoff.supp.rules.title")}</b>
         <ul className="mt-1.5 pl-5 list-disc space-y-0.5 text-slate-600">
@@ -431,12 +471,13 @@ export function SupplementForm({
         <span className="flex-1" />
         {message && <span className="text-xs text-slate-500">{message}</span>}
         {!readOnly && gateIncomplete && <span className="text-xs text-amber-700">{t("handoff.supp.gate.reasonMissing")}</span>}
+        {!readOnly && judgmentMissing && <span className="text-xs text-amber-700">{t("handoff.supp.gate.needed")}</span>}
         {!readOnly && (<>
         <button type="button" disabled={busy || gateIncomplete} onClick={() => onSave(toUpdate(view, draft, gate, review, context))}
                 className="px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-600 disabled:opacity-45">
           {t("handoff.supp.save")}
         </button>
-        <button type="button" disabled={busy || gateIncomplete}
+        <button type="button" disabled={busy || gateIncomplete || judgmentMissing}
                 onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review, context))}
                 className="px-4 py-2 rounded-lg bg-violet-600 text-white text-[13px] font-bold hover:bg-violet-700 disabled:opacity-45">
           {t("handoff.supp.saveAndGenerate")}

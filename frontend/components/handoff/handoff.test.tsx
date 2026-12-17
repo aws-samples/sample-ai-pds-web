@@ -206,7 +206,7 @@ describe("SupplementForm", () => {
                            onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
     const gate = screen.getByRole("radiogroup", { name: "인계 판단" });
     const choices = within(gate).getAllByRole("radio");
-    expect(choices).toHaveLength(3);
+    expect(choices).toHaveLength(4);
     expect(choices.every((c) => !(c as HTMLInputElement).checked)).toBe(true);
     // No package yet: there is no plan to review.
     expect(screen.queryByText("증분 계획 확인")).not.toBeInTheDocument();
@@ -216,6 +216,40 @@ describe("SupplementForm", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "이유" }), "실데이터 엔진부터");
     await userEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(onSave.mock.calls[0][0].gate).toEqual({ decision: "anyway", reason: "실데이터 엔진부터" });
+  });
+
+  it("builds the package only after a handoff judgment, which may be a technical check first", async () => {
+    const onSaveAndGenerate = vi.fn();
+    render(<SupplementForm view={VIEW} busy={false} message={null}
+                           onSave={() => {}} onSaveAndGenerate={onSaveAndGenerate} onBack={() => {}} />);
+    const build = screen.getByRole("button", { name: "저장하고 패키지 생성" });
+    expect(build).toBeDisabled();
+    expect(screen.getByText("패키지를 만들려면 인계 판단을 먼저 골라 주세요.")).toBeInTheDocument();
+    const gate = screen.getByRole("radiogroup", { name: "인계 판단" });
+    await userEvent.click(within(gate).getByRole("radio", { name: /^확인 빌드부터/ }));
+    await userEvent.click(build);
+    expect(onSaveAndGenerate.mock.calls[0][0].gate).toEqual({ decision: "check_first", reason: "" });
+  });
+
+  it("lists what keeps the last package from starting, and lets an external check move to before release", async () => {
+    const onSave = vi.fn();
+    const view: SupplementView = {
+      ...VIEW, has_package: true, gate: { decision: "proceed", reason: "", updated_at: "" },
+      open_questions: [{ key: "open:hhhhhhhhhhhh", id: "O-05", question: "사진을 밖으로 보내도 되나?", answer: null,
+                         until: "", external: true, options: [] }],
+      start: { locked: true, conditions: [
+        { kind: "prerequisite", id: "O-05", key: "open:hhhhhhhhhhhh", question: "사진을 밖으로 보내도 되나?",
+          how: "외부 확인", checking: "법무팀" }] },
+    };
+    render(<SupplementForm view={view} busy={false} message={null}
+                           onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
+    const card = screen.getByRole("region", { name: "시작 조건 1개가 남아 있습니다" });
+    expect(within(card).getByText("사진을 밖으로 보내도 되나?")).toBeInTheDocument();
+    expect(within(card).getByText(/확인 중: 법무팀/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /^출시 전까지만 필요/ }));
+    await userEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(onSave.mock.calls[0][0].open_answers["open:hhhhhhhhhhhh"]).toEqual(
+      { question: "사진을 밖으로 보내도 되나?", text: "", unknown: false, pending_with: "", release_only: true });
   });
 
   it("reviews the increment plan once a package exists", async () => {

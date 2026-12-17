@@ -165,6 +165,11 @@ def _run(coro):
 
 
 async def _generate(s3, files, call, *, resume=False, paths=B, fresh=False):
+    """Runs the generation as the route does once the PM has judged the handoff (a record with no judgment gets "proceed")."""
+    record = await supplement.load(s3)
+    if record.gate is None:
+        record.gate = supplement.Gate(decision="proceed", updated_at="2026-12-01T00:00:00Z")
+        await supplement.save(s3, record)
     state = assess(paths, {})
     started = await package.start(s3, state, resume=resume)
     return await package.run(s3, read=_workspace_reader(files), paths=paths, readiness=state,
@@ -458,7 +463,9 @@ async def _interrupted_after_open_async(s3, files):
     await s3.put(package.PACKAGE_PREFIX + package.VISION, _OPEN)
     await s3.put(package.PACKAGE_PREFIX + package.INCREMENTS, _INC)
     sources = await package.read_sources(_workspace_reader(files), package.select_sources(B))
-    record = await supplement.load(s3)
+    # Interrupted after the PM judged the handoff (the route builds nothing before that).
+    record = supplement.Supplement(gate=supplement.Gate(decision="proceed", updated_at="2026-12-01T00:00:00Z"))
+    await supplement.save(s3, record)
     await s3.put(package.MANIFEST_KEY, started.model_copy(update={
         "steps": steps, "sources": {p: package.digest(t) for p, t in sources.items()},
         "supplement": package.digest(record.model_dump_json())}).model_dump_json())
@@ -843,13 +850,21 @@ def env(monkeypatch, tmp_path):
         yield client, s3, writer
 
 
-def _seed(client, pid, files):
+def _seed(client, pid, files, *, judged=True):
+    """A project with these files. The package is built only after the PM's handoff judgment (routes/handoff), so a seeded
+    project has one unless `judged` is False."""
     assert client.post("/projects", json={"project_id": pid}).status_code == 200
     ws = registry.get(pid)
 
     async def seed():
         for path, content in files.items():
             await ws.runner.write_file(path, content)
+        if judged:
+            s3 = app_module.s3_store_factory(pid)
+            record = await supplement.load(s3)
+            if record.gate is None:
+                record.gate = supplement.Gate(decision="proceed", updated_at="2026-12-01T00:00:00Z")
+                await supplement.save(s3, record)
     client.portal.call(seed)
 
 
@@ -1051,10 +1066,14 @@ def test_route_reset_wipes_the_package_the_old_prd_and_the_answers_but_not_disco
     ws = registry.get("pkg-reset")
     assert client.portal.call(ws.runner.read_file, B[0]) == files[B[0]]
 
+    # The judgment went with the answers: the package is not built again until the PM judges the handoff.
+    assert client.post("/projects/pkg-reset/handoff/package").json()["detail"] == "judgment_needed"
+    assert client.put("/projects/pkg-reset/handoff/supplement",
+                      json={"open_answers": {}, "gate": {"decision": "proceed"}}).status_code == 200
     # The next generation has no previous version to carry over.
     calls: list = []
     env[2]["call"] = _writer(calls)
-    client.post("/projects/pkg-reset/handoff/package")
+    assert client.post("/projects/pkg-reset/handoff/package").status_code == 202
     _wait_settled(client, "pkg-reset")
     assert "open decisions in the previous version" not in _facts(dict(calls)["vision"])
 
@@ -1235,7 +1254,8 @@ def test_facts_name_only_what_the_package_holds():
     facts = _facts(package.build_prompt(language="ko", readiness=state,
                                         record=supplement.Supplement(), sources={}))
     assert set(facts) == {"topics the source material does not cover", "prototypes", "PM answers given at handoff",
-                          "PM's handoff judgment", "PM's review of the increment plan", "product context"}
+                          "PM's handoff judgment", "PM's review of the increment plan", "product context",
+                          "facts the PM said are needed only before release, not before this build"}
     records = {p["spec"].split("/")[1]: p["validation records"] for p in facts["prototypes"]}
     assert records == {"customer-inquiry-triage": [], "flight-disruption-notice": ["validation-plan.md"]}
 
@@ -1878,7 +1898,8 @@ def test_the_pm_judgment_reaches_the_prompts_and_the_ledger():
     assert facts["PM's review of the increment plan"] == {
         "plan": "confirmed by the PM", "changes the PM asks for": "HR 연동을 맨 뒤로",
         "reviewed at": "2026-12-14T00:00:00Z"}
-    assert package._labels("ko")["lock_line"] in prompt
+    # The lock is code's (start_conditions), not the model's to write.
+    assert "Do not write the lock or the prerequisites" in _flat(prompt)
     increments = package.build_increments_prompt(
         language="ko", readiness=assess(B, {}), record=record, sources={}, vision=_OPEN,
         plan=[open_rows.Increment(name="HR 연동", holds="대상 자동 지정")])
@@ -1979,3 +2000,80 @@ def test_what_must_not_change_is_always_a_candidate_for_an_existing_service():
                              (supplement.Supplement(context=supplement.Context(kind="existing")), True)):
         candidates, _ = open_rows.collect(assess(B, {}), record, {}, None, lab, words, "decisions.md · 인계")
         assert any(c.key == "topic:context.must_not_change" for c in candidates) is expected
+
+
+# ---- start conditions: what keeps the package from starting, and how it is met ----
+
+def _table(*rows):
+    lab = package._labels("ko")
+    out = []
+    for rid, question, blocks, how, until in rows:
+        out.append(open_rows.Row(id=rid, key=rid, question=question, source="s",
+                                 **open_rows.derive(lab["blocks"][blocks], how, until, lab["impact"]["na"], lab)))
+    return open_rows.Record(rows=out)
+
+
+def test_start_conditions_come_from_the_judgment_and_the_facts_to_obtain():
+    """A lock written in vision.md after the fact told the PM nothing to act on. Code lists what keeps the package from
+    starting: no judgment, a hold, and the facts to obtain that block this build with nothing to build meanwhile."""
+    table = _table(("O-01", "정답 표본은 언제 받나?", "this", "데이터 수령", "—"),
+                   ("O-02", "사진을 밖으로 보내도 되나?", "this", "외부 확인", "—"),
+                   ("O-03", "확신도 기준은?", "this", "PM 결정", "—"),            # a decision: the PM answers it, not a fact
+                   ("O-04", "금지 품목 목록은?", "this", "외부 확인", "임시 목록"),  # something to build meanwhile
+                   ("O-05", "광고 문구 검토는?", "release", "외부 확인", "—"))
+    none = package.start_conditions(supplement.Supplement(), table, "ko")
+    assert none.locked and [c.kind for c in none.conditions] == ["judgment", "prerequisite", "prerequisite"]
+    assert [c.id for c in none.conditions[1:]] == ["O-01", "O-02"]
+
+    k1, k2 = supplement.open_key("정답 표본은 언제 받나?"), supplement.open_key("사진을 밖으로 보내도 되나?")
+    record = supplement.Supplement(
+        gate=supplement.Gate(decision="check_first"),
+        open_answers={k1: supplement.OpenAnswer(question="정답 표본은 언제 받나?", text="", pending_with="데이터팀"),
+                      k2: supplement.OpenAnswer(question="사진을 밖으로 보내도 되나?", text="", release_only=True)})
+    start = package.start_conditions(record, table, "ko")
+    # Being checked is still open, with who checks it; moved to before release is no longer this build's.
+    assert [(c.id, c.checking) for c in start.conditions] == [("O-01", "데이터팀")]
+    record.open_answers[k1] = supplement.OpenAnswer(question="정답 표본은 언제 받나?", text="12/20 받음 (데이터팀)")
+    assert not package.start_conditions(record, table, "ko").locked
+    record.gate = supplement.Gate(decision="hold")
+    assert [c.kind for c in package.start_conditions(record, table, "ko").conditions] == ["hold"]
+
+
+def test_vision_opens_its_handoff_status_with_the_start_conditions_and_drops_a_lock_the_model_wrote():
+    lab = package._labels("ko")
+    doc = "# 제목\n\n## 인계 상태\n- 잠금: PM 판단 전에는 AI-DLC를 시작하지 않는다\n- 검증: 없음. [x.md]\n\n## 요약\n본문\n"
+    locked = package.start_conditions(supplement.Supplement(), _table(("O-01", "정답 표본?", "this", "데이터 수령", "—")), "ko")
+    out = package.insert_start(doc, locked, lab)
+    status = out.split("## 인계 상태\n", 1)[1].split("## 요약", 1)[0]
+    assert status.splitlines()[1] == f"- {lab['start']['locked']}"
+    assert "  - O-01 (데이터 수령): 정답 표본?" in status and lab["start"]["judgment"] in status
+    assert "PM 판단 전에는" not in status and "- 검증: 없음. [x.md]" in status
+    # Building again does not stack the lines; once met, one line says so.
+    again = package.insert_start(out, supplement.StartConditions(), lab)
+    assert again.count(lab["start"]["locked"]) == 0 and again.count(lab["start"]["open"]) == 1
+    assert "O-01" not in again.split("## 요약")[0]
+
+
+def test_a_locked_package_has_no_request_to_paste_but_says_how_to_meet_its_conditions():
+    for language in ("ko", "en"):
+        lab = package._labels(language)
+        start = package.start_conditions(supplement.Supplement(), _table(), language)
+        text = package.start_prompt(language, "x-handoff", start=start)
+        assert "```" not in text and "/aidlc" not in text
+        assert lab["start"]["judgment"] in text
+        assert ("확인 빌드부터" if language == "ko" else "Technical check first") in text
+        assert "```text" in package.start_prompt(language, "x-handoff", start=supplement.StartConditions())
+
+
+def test_the_package_is_built_only_after_the_pm_judges_the_handoff(env):
+    client, s3, _ = env
+    _seed(client, "pkg-judge", {p: f"# {p}\n" for p in B}, judged=False)
+    r = client.post("/projects/pkg-judge/handoff/package")
+    assert r.status_code == 409 and r.json()["detail"] == "judgment_needed"
+    assert client.put("/projects/pkg-judge/handoff/supplement",
+                      json={"open_answers": {}, "gate": {"decision": "check_first"}}).status_code == 200
+    assert client.post("/projects/pkg-judge/handoff/package").status_code == 202
+    body = _wait_settled(client, "pkg-judge")
+    assert body["manifest"]["status"] == "ready"
+    view = client.get("/projects/pkg-judge/handoff/supplement").json()
+    assert view["gate"]["decision"] == "check_first" and view["start"] is not None

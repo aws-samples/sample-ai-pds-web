@@ -97,14 +97,24 @@ class OpenAnswer(Answer):
     question: str = Field(max_length=MAX_QUESTION_CHARS)
     #: Who an external-confirmation question is currently being confirmed with. Counts as answered on its own, even without an answer (text).
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
+    #: The PM says this fact to obtain (an external check, data to receive, an organizational decision) is needed only before
+    #: release, not before this build starts. The model classifies what a question blocks; this is the PM's call over it, and
+    #: the next build's table follows it (open_rows.resolve). Only for facts to obtain: a PM decision is answered, not moved.
+    release_only: bool = False
 
 
 #: The PM's handoff judgment — the gate vision.md's Handoff Status states before anything else. Observed (twenty workshop
 #: exports): validation was missing, waiting for a second round or negative far more often than passed, and a package written
 #: as if development could start hid that. The model reads the material's build decision; this is the PM's call on handing
 #: off now. proceed: start (validation met its criteria, or the PM accepts its result) · anyway: hand off although
-#: validation did not pass — with a reason · hold: do not start yet (vision.md then says AI-DLC is locked).
-GateDecision = Literal["proceed", "anyway", "hold"]
+#: validation did not pass — with a reason · check_first: start with a technical check — this build becomes increment 0, which
+#: measures on real data what validation could not reach, and the PM decides on the rest from its results (what the workshops
+#: did by hand, rewriting the package's task as a narrower one) · hold: do not start yet (vision.md then says AI-DLC is locked).
+#:
+#: **The package is not built without it** (routes/handoff): a lock written into vision.md after the fact told the PM nothing they
+#: could act on. Whether validation passed is the model's reading of the material, so code cannot tell when to ask — it always
+#: asks, and a passed validation costs one click.
+GateDecision = Literal["proceed", "anyway", "check_first", "hold"]
 MAX_REASON_CHARS = 2000
 
 
@@ -156,6 +166,7 @@ class AnswerIn(BaseModel):
 class OpenAnswerIn(AnswerIn):
     question: str = Field(max_length=MAX_QUESTION_CHARS)
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
+    release_only: bool = False
 
 
 class GateIn(BaseModel):
@@ -235,6 +246,24 @@ class OpenQuestionView(BaseModel):
     options: list[Option] = []
 
 
+class StartCondition(BaseModel):
+    """One thing that keeps the package from starting (package.start_conditions). judgment: the PM has not judged the handoff ·
+    hold: the PM holds it · prerequisite: a fact to obtain that blocks this build with nothing to build meanwhile."""
+    kind: Literal["judgment", "hold", "prerequisite"]
+    #: For a prerequisite: its row in the question table, and the key its answer is stored under.
+    id: str = ""
+    key: str = ""
+    question: str = ""
+    how: str = ""
+    #: Who it is being checked with, as the handoff tab recorded it.
+    checking: str = ""
+
+
+class StartConditions(BaseModel):
+    locked: bool = False
+    conditions: list[StartCondition] = []
+
+
 class SupplementView(BaseModel):
     #: Whether a last package exists. Without one, the open decisions cannot be read yet.
     has_package: bool = False
@@ -253,6 +282,8 @@ class SupplementView(BaseModel):
     gate: Gate | None = None
     review: Review | None = None
     context: Context | None = None
+    #: What still keeps the last package from starting. None without a package.
+    start: StartConditions | None = None
 
 
 class InvalidSupplement(ValueError):
@@ -326,8 +357,16 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
     open_answers: dict[str, OpenAnswer] = {}
     for key, given in update.open_answers.items():
         pending = " ".join(given.pending_with.split())
-        if (kept := _kept(previous.open_answers.get(key), given, stamp, pending)) is not None:
-            open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), **kept)
+        old = previous.open_answers.get(key)
+        kept = _kept(old, given, stamp, pending)
+        if kept is None and given.release_only:
+            kept = {"text": "", "unknown": False, "pending_with": pending,
+                    "updated_at": old.updated_at if old is not None and old.release_only else stamp}
+        if kept is not None:
+            if old is not None and old.release_only != given.release_only:
+                kept["updated_at"] = stamp
+            open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), release_only=given.release_only,
+                                           **kept)
     return Supplement(answers=answers, open_answers=open_answers,
                       gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp),
                       context=_context(previous.context, update.context, stamp))

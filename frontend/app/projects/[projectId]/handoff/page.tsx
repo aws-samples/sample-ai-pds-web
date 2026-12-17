@@ -82,7 +82,13 @@ export default function HandoffPage({ params }: { params: Promise<{ projectId: s
       const manifest = await startPackage(projectId, resume, fresh);
       setPkg({ manifest, files: {}, stale: [], supplement_changed: false, resumable: false });
       setMode("status");
-    } catch {
+    } catch (e) {
+      // The package is built only after the PM judges the handoff: take them to where they choose it.
+      if (e instanceof ApiError && e.status === 409 && e.detail === "judgment_needed") {
+        setActionError(t("handoff.judgmentNeeded"));
+        setMode("supplement");
+        return;
+      }
       setActionError(t("handoff.generateFailed"));
     }
   };

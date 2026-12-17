@@ -177,7 +177,7 @@ def test_apply_keeps_open_answers_and_their_time():
         key: supplement.OpenAnswerIn(question="보존  기간", text=" 5년 ")}), now="t1")
     assert first.open_answers[key].model_dump() == {
         "text": "5년", "unknown": False, "updated_at": "t1", "question": "보존 기간",
-        "pending_with": ""}
+        "pending_with": "", "release_only": False}
     again = supplement.apply(first, supplement.SupplementUpdate(open_answers={
         key: supplement.OpenAnswerIn(question="보존 기간", text="5년")}), now="t2")
     assert again.open_answers[key].updated_at == "t1"
@@ -284,3 +284,17 @@ def test_the_product_context_is_kept_with_its_time_and_goes_into_the_ledger():
     assert supplement.apply(first, supplement.SupplementUpdate(), now="x").context is None
     rows = ledger._handoff_rows(first, ledger.labels("ko"))
     assert ("제품 맥락", "기존 서비스·업무 흐름 안의 기능", "2026-12-17T00:00:00Z") in rows
+
+
+def test_needed_only_before_release_is_kept_on_its_own_and_reaches_the_ledger():
+    from aipds.handoff import ledger
+    key = supplement.open_key("사진 외부 전송 검토")
+    rec = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(open_answers={
+        key: supplement.OpenAnswerIn(question="사진 외부 전송 검토", release_only=True)}), now="t1")
+    assert rec.open_answers[key].release_only and rec.open_answers[key].updated_at == "t1"
+    rows = ledger._handoff_rows(rec, ledger.labels("ko"))
+    assert ("사진 외부 전송 검토", ledger.labels("ko")["release_only"], "t1") in rows
+    # Taking it back is a change of its own.
+    back = supplement.apply(rec, supplement.SupplementUpdate(open_answers={
+        key: supplement.OpenAnswerIn(question="사진 외부 전송 검토", pending_with="법무팀")}), now="t2")
+    assert not back.open_answers[key].release_only and back.open_answers[key].updated_at == "t2"

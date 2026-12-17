@@ -72,8 +72,10 @@ async def _view(pid: str, s3, state: readiness.Readiness,
     if doc is None:
         return supplement.view(state, record, decisions=decisions)
     language = app_module.project_language(pid)
-    return supplement.view(state, record, package.open_questions(doc, language, kind=kind),
+    view = supplement.view(state, record, package.open_questions(doc, language, kind=kind),
                            await package.load_options(s3), has_package=True, decisions=decisions)
+    view.start = package.start_conditions(record, await package.load_open_record(s3), language)
+    return view
 
 
 async def _decisions(pid: str) -> list[supplement.Decision]:
@@ -181,6 +183,11 @@ async def generate_handoff_package(pid: str, body: GenerateRequest | None = None
     if package.jobs.running(pid):
         raise HTTPException(status_code=409, detail="already generating")
     s3 = app_module.s3_store_factory(pid)
+    # The PM judges the handoff before the package is built (supplement.GateDecision): a lock found in vision.md afterwards
+    # told the PM nothing they could act on.
+    record = await supplement.load(s3)
+    if record.gate is None or not record.gate.decision:
+        raise HTTPException(status_code=409, detail="judgment_needed")
     ws = await ensure_workspace(pid)
     started = await package.start(s3, state, resume=bool(body and body.resume))
     package.jobs.spawn(pid, package.run(
@@ -200,10 +207,11 @@ async def get_handoff_package(pid: str):
                               paths=paths, running=package.jobs.running(pid))
     if view.files:
         skill_files = await _skill_files(pid, paths)
-        record = await supplement.load(app_module.s3_store_factory(pid))
+        s3 = app_module.s3_store_factory(pid)
+        record = await supplement.load(s3)
         _fresh_fixed_files(pid, view.files, design=bool(await _design(pid, paths)),
                            skill_dirs=_skill_dirs(skill_files), track=_track(paths, skill_files),
-                           existing=supplement.is_existing(record))
+                           existing=supplement.is_existing(record), start=await _start(pid, s3, record))
         # The tab shows what the zip will hold: the skill-form bundle's documents too. The
         # skills' other files (scripts, data) are only in the zip — the tab renders Markdown.
         view.files.update({path: data.decode("utf-8", "replace")
@@ -231,9 +239,14 @@ def _track(paths: list[str], skill_files: dict[str, bytes]) -> package.Track:
                          any(p == "mcp-spec.md" or p.endswith("/mcp-spec.md") for p in skill_files))
 
 
+async def _start(pid: str, s3, record: supplement.Supplement) -> supplement.StartConditions:
+    """The last package's start conditions as the record stands now (package.start_conditions)."""
+    return package.start_conditions(record, await package.load_open_record(s3), app_module.project_language(pid))
+
+
 def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
                        skill_dirs: list[str] | None = None, track: package.Track = "app",
-                       existing: bool = False) -> None:
+                       existing: bool = False, start: supplement.StartConditions | None = None) -> None:
     """Rewrites the start prompt, the project rules and the README from what the zip holds now. What is stored is
     the text at build time, so this keeps them consistent with the downloaded zip — the
     folder name in the start prompt (even for packages built before the naming rule changed)
@@ -243,7 +256,8 @@ def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
     at build time, so a reset that changed a form since shows here and in the zip alike. All are
     fixed text, with no model."""
     fixed = package.fixed_files(app_module.project_language(pid), package.archive_folder(pid), design=design,
-                                skill_dirs=skill_dirs or [], track=track, present=list(files), existing=existing)
+                                skill_dirs=skill_dirs or [], track=track, present=list(files), existing=existing,
+                                start=start)
     for name, text in fixed.items():
         if text is None:
             files.pop(name, None)
@@ -301,8 +315,10 @@ async def download_handoff_package(pid: str):
     design = await _design(pid, paths)
     # Skill-form prototypes add their bundle (handoff/skill_bundle.py); none adds nothing.
     skill_files = await _skill_files(pid, paths)
+    record = await supplement.load(s3)
     _fresh_fixed_files(pid, built, design=bool(design), skill_dirs=_skill_dirs(skill_files),
-                       track=_track(paths, skill_files), existing=supplement.is_existing(await supplement.load(s3)))
+                       track=_track(paths, skill_files), existing=supplement.is_existing(record),
+                       start=await _start(pid, s3, record))
     raw = package.archive_originals(
         await package.read_sources(ws.runner.read_file, package.archive_candidates(paths)))
     uploads = await s3.list(_UPLOADS)

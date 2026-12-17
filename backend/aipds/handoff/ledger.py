@@ -47,7 +47,9 @@ _TEXT = {
         "unknown": "모름 (열린 결정으로 넘김)", "checking": "확인 중",
         "gate": "인계 판단", "review": "증분 계획 확인", "context": "제품 맥락",
         "contexts": {"new": "새 서비스·제품", "existing": "기존 서비스·업무 흐름 안의 기능"},
-        "gates": {"proceed": "개발 착수", "anyway": "그래도 인계", "hold": "인계 보류(잠금)"},
+        "gates": {"proceed": "개발 착수", "anyway": "그래도 인계", "check_first": "확인 빌드부터",
+                  "hold": "인계 보류(잠금)"},
+        "release_only": "출시 전까지만 필요 (PM이 이번 빌드의 선행 조건에서 뺌)",
         "review_confirmed": "PM 확정", "review_open": "확정 전",
         "forms_title": "## 프로토타입 형태 (PM)",
         "variant_adopted": "채택", "variant_compared": "비교, 채택 안 함",
@@ -83,7 +85,9 @@ _TEXT = {
         "unknown": "Unknown (moved to open decisions)", "checking": "Being checked with",
         "gate": "Handoff judgment", "review": "Increment plan review", "context": "Product context",
         "contexts": {"new": "A new service or product", "existing": "A feature inside a service or workflow already in use"},
-        "gates": {"proceed": "Start development", "anyway": "Hand off anyway", "hold": "Hold (locked)"},
+        "gates": {"proceed": "Start development", "anyway": "Hand off anyway", "check_first": "Technical check first",
+                  "hold": "Hold (locked)"},
+        "release_only": "Needed only before release (the PM took it off this build's prerequisites)",
         "review_confirmed": "PM confirmed", "review_open": "Not confirmed",
         "forms_title": "## Prototype form (PM)",
         "variant_adopted": "adopted", "variant_compared": "compared, not adopted",
@@ -274,8 +278,12 @@ def _handoff_rows(record: supplement_mod.Supplement, lab: dict) -> list[tuple[st
             text = lab["unknown"]
         elif a.text:
             text = a.text
-        else:
+        elif a.pending_with:
             text = f"{lab['checking']}: {a.pending_with}"
+        else:
+            text = ""
+        if a.release_only:
+            text = f"{text} — {lab['release_only']}" if text else lab["release_only"]
         rows.append((a.question, text, a.updated_at))
     if record.gate is not None:
         text = lab["gates"][record.gate.decision] + (f" — {record.gate.reason}" if record.gate.reason else "")
