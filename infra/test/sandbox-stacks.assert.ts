@@ -89,4 +89,43 @@ assert.throws(() => pinnedFromEnv({ AIPDS_INSTANCE_ROLE_ARN: PINNED.instanceRole
     [[['s3:GetBucketCORS', 's3:PutBucketCORS'], `arn:aws:s3:::${PINNED.artifactsBucket}`]]);
 }
 
+// Every Fn::GetAtt and Ref in every stack must name a resource (or parameter) of that stack. aws-cdk-lib
+// 2.279.0 broke this: HostingStack's instance carries a user-data hash in its logical id
+// (userDataCausesReplacement), and the export it makes for PreviewStack's cross-stack reference to the
+// instance's private DNS was computed with a different hash. The template named an instance that did not
+// exist, and a new environment's deploy failed with "Fn::GetAtt references undefined resource". Every other
+// assert passed, because none checked that a reference lands — so this one does, in both deploy modes.
+function danglingRefs(template: any): string[] {
+  const names = new Set([...Object.keys(template.Resources ?? {}), ...Object.keys(template.Parameters ?? {})]);
+  const bad = new Set<string>();
+  const walk = (o: any) => {
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    if (!o || typeof o !== 'object') return;
+    const att = o['Fn::GetAtt'];
+    if (att) {
+      const target = Array.isArray(att) ? att[0] : String(att).split('.')[0];
+      if (typeof target === 'string' && !names.has(target)) bad.add(`Fn::GetAtt ${target}`);
+    }
+    if (typeof o.Ref === 'string' && !o.Ref.startsWith('AWS::') && !names.has(o.Ref)) bad.add(`Ref ${o.Ref}`);
+    Object.values(o).forEach(walk);
+  };
+  walk(template);
+  return [...bad];
+}
+
+for (const pinned of [undefined, PINNED]) {
+  const app = new cdk.App();
+  const drill = new AipdsDrillStack(app, 'AipdsDrillStack', { env: ENV });
+  const auth = new AipdsAuthStack(app, 'AipdsAuthStack', { env: ENV });
+  const hosting = new AipdsHostingStack(app, 'AipdsHostingStack', {
+    env: ENV, artifactsBucket: drill.artifactsBucket, cfPrefixListId: 'pl-test0000',
+    userPool: auth.userPool, userPoolClient: auth.userPoolClient, hostedUiDomain: auth.hostedUiDomain,
+  });
+  addSandboxStacks(app, ENV, drill, hosting, pinned);
+  for (const stack of app.synth().stacks) {
+    assert.deepStrictEqual(danglingRefs(stack.template), [],
+      `${stack.stackName} (${pinned ? 'pinned' : 'new environment'}) references what its template does not define`);
+  }
+}
+
 console.log('OK  sandbox stacks: new env references HostingStack/DrillStack, pinned env depends on neither; upload CORS grant is bucket-CORS only');
