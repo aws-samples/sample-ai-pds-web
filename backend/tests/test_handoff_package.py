@@ -2123,3 +2123,19 @@ def test_the_readme_numbers_the_optional_folders_after_its_list():
         assert numbers == list(range(1, len(numbers) + 1))
         only = package.readme(language, reference=True)
         assert re.search(r"^(\d+)\. `reference/`", only, re.MULTILINE).group(1) == str(numbers[-2])
+
+
+
+def test_prototype_values_with_an_empty_team_section_are_flagged():
+    """AI-DLC reads the section, finds nothing, and asks the PM about the marked values again."""
+    marked = _OPEN.replace("1. 대상을 지정해 발송한다 [PM 결정].", "1. 대상을 지정해 발송한다, 제목은 40자 [프로토타입 값].")
+    assert marked != _OPEN
+    terms = [t for _, t in _kinds(package.lint(marked), "structure")]
+    assert terms == ["개발팀이 정할 값 · [프로토타입 값]"]
+    filled = marked.replace("## 개발팀이 정할 값\n없음.\n", "## 개발팀이 정할 값\n| 항목 | 근거 |\n|---|---|\n| 제목 40자 | s |\n")
+    assert filled != marked and _kinds(package.lint(filled), "structure") == []
+    # The rule and the process bullet name both, as one instruction.
+    rules = package.project_rules("ko", "x")
+    assert "[프로토타입 값]으로 표시된 값은 PM에게 묻지 않고" in rules
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert 'not as a permission ("may be changed")' in prompt

@@ -162,10 +162,13 @@ def _hash(*parts: str) -> str:
 #: questions" and ko projects translate the heading, so both languages' usual words are read. A heading not on this list leaves its
 #: items to quote-backed additions.
 _SPEC_OPEN = re.compile(
-    r"^(#{2,4})\s+(?:\d+[.)]\s*)?(미해결 질문|열린 질문|미결 사항|미해결 사항|"
+    # "미결 질문" is the heading spec-as-built.md writes its builder decisions under; without it they never became candidates
+    # and Values the Team Sets came out empty (second AI-DLC review, 3.2).
+    r"^(#{2,4})\s+(?:\d+[.)]\s*)?(미해결 질문|미결 질문|열린 질문|미결 사항|미해결 사항|"
     r"open questions|unresolved questions|open issues)\s*$", re.IGNORECASE)
 _HEADING = re.compile(r"^(#{1,6})\s")
-_ITEM = re.compile(r"^(?:\d+[.)]|[-*+])\s+(.+)$")
+#: A list item: "1." or "1)", a sub-number such as spec-as-built's "21-1.", or a bullet.
+_ITEM = re.compile(r"^(?:\d+(?:-\d+)*[.)]|[-*+])\s+(.+)$")
 
 
 def spec_items(text: str) -> list[tuple[str, str]]:
@@ -179,6 +182,12 @@ def spec_items(text: str) -> list[tuple[str, str]]:
         if not level:
             if found := _SPEC_OPEN.match(line.strip()):
                 level, heading = len(found.group(1)), found.group(2)
+            continue
+        if head:
+            # A subsection (spec-as-built's "### 빌더 결정") ends the item before it; it is not part of its text.
+            if current:
+                out.append((heading, current))
+            current = ""
             continue
         item = _ITEM.match(line)
         if item and not line.startswith((" ", "\t")):

@@ -345,8 +345,9 @@ _LABELS = {
                  "risks": "위험과 가정", "process": "진행 조건"},
         "lock_line": "잠금: PM 판단 전에는 AI-DLC를 시작하지 않는다",
         "team_columns": ("항목과 프로토타입 값", "근거"),
-        "team_intro": ("프로토타입 빌더가 정한 표시·형식 값입니다. 업무 규칙이 아니므로 PM에게 묻지 않고 개발팀이 정하며, "
-                       "정한 값은 설계 문서에 한 줄로 남깁니다. 프로토타입 값은 출발점으로 쓸 수 있습니다."),
+        "team_intro": ("프로토타입 빌더가 정한 표시·형식 값입니다. 요구사항에서 [프로토타입 값]으로 표시된 값도 같습니다. "
+                       "업무 규칙이 아니므로 PM에게 묻지 않고 개발팀이 정하며, 정한 값은 설계 문서에 한 줄로 남깁니다. "
+                       "프로토타입 값은 출발점으로 쓸 수 있습니다."),
         "team_none": "없음.",
         "start": {"locked": "잠금: 아래 시작 조건이 채워지기 전에는 AI-DLC를 시작하지 않는다.",
                   "open": "시작 조건: 모두 채워졌다.", "conditions": "시작 조건",
@@ -390,9 +391,10 @@ _LABELS = {
                  "process": "Process Conditions"},
         "lock_line": "Locked: AI-DLC does not start before the PM decides",
         "team_columns": ("Item and prototype value", "Source"),
-        "team_intro": ("Display and format values the prototype's builder chose. They are not business rules, so the "
-                       "development team sets them without asking the PM and records each in one line of its design "
-                       "documents. The prototype's value can be the starting point."),
+        "team_intro": ("Display and format values the prototype's builder chose; so are the values marked [Prototype "
+                       "value] in the requirements. They are not business rules, so the development team sets them "
+                       "without asking the PM and records each in one line of its design documents. The prototype's "
+                       "value can be the starting point."),
         "team_none": "None.",
         "start": {"locked": "Locked: AI-DLC does not start before the start conditions below are met.",
                   "open": "Start conditions: all met.", "conditions": "Start conditions",
@@ -811,7 +813,9 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
    any design ask only the questions that block this build, have nothing to build meanwhile and are
    answered by a PM decision; the prerequisites are obtained before the start, with who confirmed
    them and when; technology follows the team's technical environment document where there is one,
-   and is asked otherwise; the prototype is a reference.
+   and is asked otherwise; the prototype is a reference; the values under {h["team_values"]} and
+   those marked [{m["prototype"]}] are set by the team without asking the PM and recorded in its
+   design documents — say it in these words, not as a permission ("may be changed").
 
 ## Question JSON
 
@@ -1464,6 +1468,13 @@ def _lint_structure(doc: str, language: str = "ko", existing: bool = False) -> l
     findings = [Finding(file=VISION, line=0, term=title, kind="structure")
                 for title in _sections_for(lab, existing) if title.lower() not in titles]
     requirements = _section(doc, lab["spec"]["requirements"])
+    team = _section(doc, lab["spec"]["team_values"])
+    # Values marked as the prototype's with nothing under the team's section: AI-DLC reads the section, finds none, and asks
+    # the PM about the marked values again (second AI-DLC review, 3.2).
+    if (requirements is not None and f"[{lab['marks']['prototype']}" in requirements and team is not None
+            and team.strip().rstrip(".").lower() in ("", lab["team_none"].rstrip(".").lower())):
+        findings.append(Finding(file=VISION, line=0, kind="structure",
+                                term=f"{lab['spec']['team_values']} · [{lab['marks']['prototype']}]"))
     if requirements is not None and not _NFR.search(requirements):
         findings.append(Finding(file=VISION, line=0, term=f"{lab['spec']['requirements']} · {NFR_LINE}",
                                 kind="structure"))
@@ -2161,7 +2172,7 @@ _PROJECT_RULES = {
 - ALWAYS vision.md 인계 상태에 잠금이 적혀 있으면 PM이 판단하기 전에는 시작하지 않는다. (handoff)
 - ALWAYS ./{root}/technical-environment.md가 있으면 기술 스택·도구·금지 사항은 그 문서를 따른다. (handoff)
 - ALWAYS vision.md 질문 표에서 막는 것이 지금 빌드이고 그동안이 "없음"인 결정은 설계에 들어가기 전에 묻고, 그동안에 값이 있는 결정은 그 값을 설정으로 두어 바꿀 수 있게 만든다. 다른 빌드에 걸린 질문은 그 빌드를 시작할 때 묻는다. (handoff)
-- ALWAYS vision.md의 개발팀이 정할 값은 PM에게 묻지 않고 개발팀이 정하며, 정한 값을 설계 문서에 한 줄로 남긴다. 프로토타입 값은 출발점으로 쓸 수 있다. (handoff)
+- ALWAYS vision.md의 개발팀이 정할 값과 요구사항에서 [프로토타입 값]으로 표시된 값은 PM에게 묻지 않고 개발팀이 정하며, 정한 값을 설계 문서에 한 줄로 남긴다. 프로토타입 값은 출발점으로 쓸 수 있다. (handoff)
 - ALWAYS 답하는 방법이 "외부 확인"·"데이터 수령"·"조직·제도"인 결정은 누가 언제 확인했는지와 함께 받고, 그것이 없으면 확정하지 않고 열린 질문으로 남긴다. (handoff)
 - ALWAYS "(추정)"이나 "(가정)"이 붙은 값은 실측 방법을 정하기 전에는 목표나 기준선으로 확정하지 않는다. (handoff)
 """,
@@ -2186,7 +2197,7 @@ the team's technical environment document's to set.
 - ALWAYS stay before the start while vision.md's Handoff Status says it is locked, until the PM decides. (handoff)
 - ALWAYS follow ./{root}/technical-environment.md, when it exists, for the stack, tools and what is not allowed. (handoff)
 - ALWAYS ask before any design the decisions in vision.md's question table that block the build at hand with "None" meanwhile, and build those with a value meanwhile with that value as a setting, so the answer can drop in later; ask another build's questions when it starts. (handoff)
-- ALWAYS set the values under Values the Team Sets in vision.md without asking the PM, and record each one in a line of the design documents; the prototype's value can be the starting point. (handoff)
+- ALWAYS set the values under Values the Team Sets in vision.md, and those marked [Prototype value] in its requirements, without asking the PM, and record each one in a line of the design documents; the prototype's value can be the starting point. (handoff)
 - ALWAYS take the answer to a question answered by an "External check", "Data to receive" or an "Organizational decision" together with who confirmed it and when; without that, keep it open. (handoff)
 - ALWAYS settle how a value marked "(estimated)" or "(assumed)" will be measured before using it as a target or a baseline. (handoff)
 """,

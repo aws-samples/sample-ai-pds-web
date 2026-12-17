@@ -278,3 +278,14 @@ def test_a_fact_the_pm_moved_to_before_release_carries_what_this_build_uses_mean
     reply["questions"][0]["how"] = "PM 결정"
     row = open_rows.resolve(reply, [candidate], [], MATERIAL, LEDGER, LAB, release_only=moved).rows[0]
     assert row.blocks == "이번 빌드"
+
+
+def test_the_builder_decisions_spec_as_built_lists_under_its_open_questions_become_candidates():
+    """spec-as-built.md writes them under "## 미결 질문", in subsections — a heading the collector did not know, so none of
+    them became a candidate and Values the Team Sets came out empty."""
+    text = ("# Spec as Built\n\n## 미결 질문\n\n### 빌더 결정 (명세에 없던 값 — 요구사항 아님)\n\n"
+            "1. 제목 길이: 지시 40자, 입력 상한 60자\n2. 피드백 메모: 최대 200자\n2-1. 메모 대상: 하나만\n\n"
+            "### 빌더의 동작 판단\n\n3. 다시 생성할 때 사진을 다시 보내지 않는다\n\n## 다음 절\n- 아님\n")
+    assert [item for _, item in open_rows.spec_items(text)] == [
+        "제목 길이: 지시 40자, 입력 상한 60자", "피드백 메모: 최대 200자", "메모 대상: 하나만",
+        "다시 생성할 때 사진을 다시 보내지 않는다"]
