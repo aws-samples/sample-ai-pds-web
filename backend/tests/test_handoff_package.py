@@ -1235,7 +1235,7 @@ def test_facts_name_only_what_the_package_holds():
     facts = _facts(package.build_prompt(language="ko", readiness=state,
                                         record=supplement.Supplement(), sources={}))
     assert set(facts) == {"topics the source material does not cover", "prototypes", "PM answers given at handoff",
-                          "PM's handoff judgment", "PM's review of the increment plan"}
+                          "PM's handoff judgment", "PM's review of the increment plan", "product context"}
     records = {p["spec"].split("/")[1]: p["validation records"] for p in facts["prototypes"]}
     assert records == {"customer-inquiry-triage": [], "flight-disruption-notice": ["validation-plan.md"]}
 
@@ -1938,3 +1938,44 @@ def test_builder_values_go_to_questions_or_to_the_team_never_to_do_not_use():
         assert lab["spec"]["team_values"] in mandated
         v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
         assert lab["spec"]["team_values"] in v2
+
+
+
+def test_a_feature_inside_an_existing_service_carries_its_current_state_and_what_must_not_change():
+    """AI-DLC's input guide asks work on an existing codebase for the current state and what must NOT change — Reverse
+    Engineering reads the code, not the limits. The PM says which it is; a new product carries neither section."""
+    existing = supplement.Supplement(context=supplement.Context(kind="existing"))
+    for language in ("ko", "en"):
+        lab = package._labels(language)
+        cur, keep = lab["spec"]["current_state"], lab["spec"]["must_not_change"]
+        plain = _flat(package.build_prompt(language=language, readiness=assess(B, {}), record=supplement.Supplement(),
+                                           sources={}))
+        inside = _flat(package.build_prompt(language=language, readiness=assess(B, {}), record=existing, sources={}))
+        assert f"## {cur}" not in plain and f"## {keep}" not in plain
+        assert f"## {cur}" in inside and f"## {keep}" in inside
+        assert _facts(package.build_prompt(language=language, readiness=assess(B, {}), record=existing,
+                                           sources={}))["product context"].startswith("a feature inside")
+
+        # Only an existing service's vision.md must hold them.
+        assert [t for _, t in _kinds(package.lint(_OPEN, language="ko"), "structure")] == []
+        assert {t for _, t in _kinds(package.lint(_OPEN, language="ko", existing=True), "structure")} == {
+            "현재 상태", "바꾸면 안 되는 것"}
+
+        v2 = package.start_prompt(language, "x-handoff", existing=True).split("## AI-DLC v1")[0]
+        requests = re.findall(r"```text\n(.+?)\n```", v2, re.DOTALL)
+        assert all(cur in r and keep in r for r in requests[:2])
+        assert cur not in package.start_prompt(language, "x-handoff")
+        forbidden = package.project_rules(language, "x-handoff", existing=True).split("## Forbidden\n")[1].split(
+            "## Mandated")[0]
+        assert keep in forbidden and forbidden.count("- NEVER ") == 6
+        assert keep not in package.project_rules(language, "x-handoff")
+
+
+def test_what_must_not_change_is_always_a_candidate_for_an_existing_service():
+    """Only the business knows what is off limits, so it is asked unless the material states it."""
+    words = ledger.labels("ko")["topics"]
+    lab = package._labels("ko")
+    for record, expected in ((supplement.Supplement(), False),
+                             (supplement.Supplement(context=supplement.Context(kind="existing")), True)):
+        candidates, _ = open_rows.collect(assess(B, {}), record, {}, None, lab, words, "decisions.md · 인계")
+        assert any(c.key == "topic:context.must_not_change" for c in candidates) is expected

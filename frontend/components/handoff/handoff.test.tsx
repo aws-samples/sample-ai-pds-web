@@ -185,7 +185,19 @@ describe("SupplementForm", () => {
       open_answers: {},
       gate: null,
       review: null,
+      context: null,
     });
+  });
+
+  it("asks whether the product is new or inside an existing service, and saves the choice", async () => {
+    const onSave = vi.fn();
+    render(<SupplementForm view={VIEW} busy={false} message={null}
+                           onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
+    const group = screen.getByRole("radiogroup", { name: "제품 맥락" });
+    expect(within(group).getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked)).toBe(true);
+    await userEvent.click(within(group).getByLabelText("기존 서비스·업무 흐름 안의 기능"));
+    await userEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(onSave.mock.calls[0][0].context).toBe("existing");
   });
 
   it("asks the handoff judgment with nothing preselected, and a reason to hand off anyway", async () => {
@@ -388,8 +400,8 @@ describe("SupplementForm — what the last open decisions left to the PM", () =>
     render(<SupplementForm view={view} busy={false} message={null}
                            onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
     expect(screen.getByText("외부 확인")).toBeInTheDocument();
-    // Only the handoff judgment has choices; an external check has none.
-    expect(screen.getAllByRole("radio").every((r) => r.getAttribute("name") === "gate")).toBe(true);
+    // Only the product context and the handoff judgment have choices; an external check has none.
+    expect(screen.getAllByRole("radio").every((r) => ["gate", "context"].includes(r.getAttribute("name") ?? ""))).toBe(true);
     await userEvent.type(screen.getByRole("textbox", { name: /확인 중인 곳/ }), "법무팀");
     expect(screen.getByText(/^1 \/ 1 답함/)).toBeInTheDocument();   // filling in only "확인 중인 곳" (who is checking) still counts as answered
     await userEvent.click(screen.getByRole("button", { name: "저장" }));

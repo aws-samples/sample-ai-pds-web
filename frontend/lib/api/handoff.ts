@@ -141,6 +141,15 @@ export interface Gate {
   updated_at: string;
 }
 
+/** Whether the product is new or a feature inside a service or workflow already in use (server
+ *  handoff/supplement.ProductContext). "existing" adds vision.md's current state and what must not change. */
+export type ProductContext = "new" | "existing";
+
+export interface Context {
+  kind: ProductContext;
+  updated_at: string;
+}
+
 /** The PM's review of the increment plan the last package proposed (server handoff/supplement.Review). */
 export interface Review {
   confirmed: boolean;
@@ -165,6 +174,7 @@ export interface SupplementView {
   /** Absent on older backends. */
   gate?: Gate | null;
   review?: Review | null;
+  context?: Context | null;
 }
 
 export interface SupplementUpdate {
@@ -173,6 +183,7 @@ export interface SupplementUpdate {
   /** Saving replaces the record, so a judgment left out is cleared. */
   gate?: { decision: GateDecision; reason: string } | null;
   review?: { confirmed: boolean; note: string } | null;
+  context?: ProductContext | null;
 }
 
 export type PackageStatus = "generating" | "ready" | "failed" | "interrupted";

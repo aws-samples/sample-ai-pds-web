@@ -217,6 +217,11 @@ def collect(readiness: Readiness, record: supplement_mod.Supplement, material: M
         if section in open_sections and (answer is None or answer.unknown):
             candidates.append(Candidate(key="topic:" + qid, kind="topic", text=topics.get(qid, qid),
                                         source=ledger_handoff if answer else lab["missing"]))
+    # A feature inside an existing service: what it must not change is a fact only the business knows, so it is always a
+    # candidate — closed as decided where the material states it, a question where it does not.
+    if supplement_mod.is_existing(record):
+        qid = "context.must_not_change"
+        candidates.append(Candidate(key="topic:" + qid, kind="topic", text=topics.get(qid, qid), source=lab["missing"]))
     declared: list[Candidate] = []
     for key, a in record.open_answers.items():
         if a.unknown or (a.pending_with and not a.text):

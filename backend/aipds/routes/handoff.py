@@ -200,8 +200,10 @@ async def get_handoff_package(pid: str):
                               paths=paths, running=package.jobs.running(pid))
     if view.files:
         skill_files = await _skill_files(pid, paths)
+        record = await supplement.load(app_module.s3_store_factory(pid))
         _fresh_fixed_files(pid, view.files, design=bool(await _design(pid, paths)),
-                           skill_dirs=_skill_dirs(skill_files), track=_track(paths, skill_files))
+                           skill_dirs=_skill_dirs(skill_files), track=_track(paths, skill_files),
+                           existing=supplement.is_existing(record))
         # The tab shows what the zip will hold: the skill-form bundle's documents too. The
         # skills' other files (scripts, data) are only in the zip — the tab renders Markdown.
         view.files.update({path: data.decode("utf-8", "replace")
@@ -230,7 +232,8 @@ def _track(paths: list[str], skill_files: dict[str, bytes]) -> package.Track:
 
 
 def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
-                       skill_dirs: list[str] | None = None, track: package.Track = "app") -> None:
+                       skill_dirs: list[str] | None = None, track: package.Track = "app",
+                       existing: bool = False) -> None:
     """Rewrites the start prompt, the project rules and the README from what the zip holds now. What is stored is
     the text at build time, so this keeps them consistent with the downloaded zip — the
     folder name in the start prompt (even for packages built before the naming rule changed)
@@ -240,7 +243,7 @@ def _fresh_fixed_files(pid: str, files: dict[str, str], *, design: bool,
     at build time, so a reset that changed a form since shows here and in the zip alike. All are
     fixed text, with no model."""
     fixed = package.fixed_files(app_module.project_language(pid), package.archive_folder(pid), design=design,
-                                skill_dirs=skill_dirs or [], track=track, present=list(files))
+                                skill_dirs=skill_dirs or [], track=track, present=list(files), existing=existing)
     for name, text in fixed.items():
         if text is None:
             files.pop(name, None)
@@ -299,7 +302,7 @@ async def download_handoff_package(pid: str):
     # Skill-form prototypes add their bundle (handoff/skill_bundle.py); none adds nothing.
     skill_files = await _skill_files(pid, paths)
     _fresh_fixed_files(pid, built, design=bool(design), skill_dirs=_skill_dirs(skill_files),
-                       track=_track(paths, skill_files))
+                       track=_track(paths, skill_files), existing=supplement.is_existing(await supplement.load(s3)))
     raw = package.archive_originals(
         await package.read_sources(ws.runner.read_file, package.archive_candidates(paths)))
     uploads = await s3.list(_UPLOADS)

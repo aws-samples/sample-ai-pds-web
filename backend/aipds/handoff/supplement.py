@@ -114,6 +114,18 @@ class Gate(BaseModel):
     updated_at: str = ""
 
 
+#: Whether the product is new or a feature inside a service or workflow already in use. The PM's call, not the model's: it
+#: decides whether vision.md carries the current state and what must not change — AI-DLC's input guide asks both of work on
+#: an existing codebase ("only you know which parts are off limits"), and Reverse Engineering reads the code, not the limits.
+#: Observed (an AI-DLC review of a real package): a feature inside an existing selling flow went out with neither.
+ProductContext = Literal["new", "existing"]
+
+
+class Context(BaseModel):
+    kind: ProductContext
+    updated_at: str = ""
+
+
 class Review(BaseModel):
     """The PM's review of the increment plan the last package proposed. The plan is the model's proposal until the PM
     confirms it; a note asks for changes the next generation applies."""
@@ -128,6 +140,12 @@ class Supplement(BaseModel):
     open_answers: dict[str, OpenAnswer] = {}
     gate: Gate | None = None
     review: Review | None = None
+    context: Context | None = None
+
+
+def is_existing(record: "Supplement") -> bool:
+    """The PM said the product is a feature inside a service or workflow already in use."""
+    return record.context is not None and record.context.kind == "existing"
 
 
 class AnswerIn(BaseModel):
@@ -156,6 +174,7 @@ class SupplementUpdate(BaseModel):
     open_answers: dict[str, OpenAnswerIn] = Field(default={}, max_length=_MAX_OPEN_ANSWERS)
     gate: GateIn | None = None
     review: ReviewIn | None = None
+    context: ProductContext | None = None
 
 
 class OpenQuestion(BaseModel):
@@ -233,6 +252,7 @@ class SupplementView(BaseModel):
     decisions: list[Decision] = []
     gate: Gate | None = None
     review: Review | None = None
+    context: Context | None = None
 
 
 class InvalidSupplement(ValueError):
@@ -281,7 +301,8 @@ def view(readiness: Readiness, record: Supplement,
     return SupplementView(has_package=has_package, questions=active, superseded=superseded,
                           open_questions=list(asked.values()),
                           open_deferred=list(deferred.values()), open_answered=answered,
-                          decisions=decisions or [], gate=record.gate, review=record.review)
+                          decisions=decisions or [], gate=record.gate, review=record.review,
+                          context=record.context)
 
 
 def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = None) -> Supplement:
@@ -308,7 +329,14 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
         if (kept := _kept(previous.open_answers.get(key), given, stamp, pending)) is not None:
             open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), **kept)
     return Supplement(answers=answers, open_answers=open_answers,
-                      gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp))
+                      gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp),
+                      context=_context(previous.context, update.context, stamp))
+
+
+def _context(old: Context | None, given: ProductContext | None, stamp: str) -> Context | None:
+    if given is None:
+        return None
+    return Context(kind=given, updated_at=old.updated_at if old is not None and old.kind == given else stamp)
 
 
 def _gate(old: Gate | None, given: GateIn | None, stamp: str) -> Gate | None:

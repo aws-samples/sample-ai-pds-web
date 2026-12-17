@@ -271,3 +271,16 @@ def test_an_empty_review_is_no_review():
     record = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(
         review=supplement.ReviewIn(confirmed=False, note=" ")))
     assert record.review is None
+
+
+def test_the_product_context_is_kept_with_its_time_and_goes_into_the_ledger():
+    from aipds.handoff import ledger
+    first = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(context="existing"), now="2026-12-17T00:00:00Z")
+    assert first.context == supplement.Context(kind="existing", updated_at="2026-12-17T00:00:00Z")
+    assert supplement.is_existing(first)
+    # Saving the same choice again keeps when it was made; clearing it removes it.
+    again = supplement.apply(first, supplement.SupplementUpdate(context="existing"), now="2026-12-18T00:00:00Z")
+    assert again.context.updated_at == "2026-12-17T00:00:00Z"
+    assert supplement.apply(first, supplement.SupplementUpdate(), now="x").context is None
+    rows = ledger._handoff_rows(first, ledger.labels("ko"))
+    assert ("제품 맥락", "기존 서비스·업무 흐름 안의 기능", "2026-12-17T00:00:00Z") in rows

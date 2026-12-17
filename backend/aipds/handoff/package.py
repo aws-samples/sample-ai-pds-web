@@ -338,6 +338,7 @@ _LABELS = {
         "none": "없음",
         "spec_word": "명세",
         "spec": {"handoff": "인계 상태", "summary": "요약", "background": "배경", "scope": "이번 빌드의 범위",
+                 "current_state": "현재 상태", "must_not_change": "바꾸면 안 되는 것",
                  "requirements": "요구사항", "questions": "질문", "team_values": "개발팀이 정할 값",
                  "do_not_use": "쓰지 말 것",
                  "flows": "먼저 완성할 흐름", "done": "완료 기준", "not_now": "이번 빌드에서 하지 않는 것",
@@ -378,7 +379,8 @@ _LABELS = {
         "none": "None",
         "spec_word": "Spec",
         "spec": {"handoff": "Handoff Status", "summary": "Summary", "background": "Background",
-                 "scope": "Scope of This Build", "requirements": "Requirements", "questions": "Questions",
+                 "scope": "Scope of This Build", "current_state": "Current State",
+                 "must_not_change": "What Must Not Change", "requirements": "Requirements", "questions": "Questions",
                  "team_values": "Values the Team Sets", "do_not_use": "Do Not Use", "flows": "Flows to Finish First", "done": "Done Criteria",
                  "not_now": "Not in This Build", "risks": "Risks and Assumptions",
                  "process": "Process Conditions"},
@@ -405,6 +407,17 @@ _LABELS = {
 
 def _labels(language: str) -> dict:
     return _LABELS.get(language, _LABELS["ko"])
+
+
+#: vision.md's sections for a feature inside an existing service only (`supplement.is_existing`) — AI-DLC's input guide for
+#: work on an existing codebase: the current state, and what must NOT change. A new product has neither, so neither is asked
+#: for, checked or named in the start request.
+EXISTING_SECTIONS = ("current_state", "must_not_change")
+
+
+def _sections_for(lab: dict, existing: bool) -> list[str]:
+    """vision.md's section titles for this product, in order."""
+    return [title for key, title in lab["spec"].items() if existing or key not in EXISTING_SECTIONS]
 
 
 #: What each fixed supplementary question asks (for the prompt). The on-screen wording lives in the frontend i18n.
@@ -478,6 +491,8 @@ def _facts(readiness: Readiness, record: supplement_mod.Supplement, lab: dict,
                        for p in readiness.prototypes],
         "PM answers given at handoff": answered,
         "PM's handoff judgment": _gate_fact(record),
+        "product context": ("a feature inside a service or workflow already in use" if supplement_mod.is_existing(record)
+                            else "a new service or product" if record.context is not None else "not given"),
         "PM's review of the increment plan": _review_fact(record),
     }
 
@@ -549,6 +564,17 @@ def build_prompt(*, language: str, readiness: Readiness, record: supplement_mod.
 Every prototype here was validated as an AI tool with no tool connection, so this package goes to
 whoever rolls the skills out to the users' AI tools, not to AI-DLC; "this build" means the first
 rollout, and the same sections are what they read.
+"""
+    existing_sections = "" if not supplement_mod.is_existing(record) else f"""## {h["current_state"]}
+   One paragraph, in business words: how the flow this build changes works for its users today —
+   the steps, who does each, the system it runs in, how long it takes, the workarounds people use
+   outside it and why. Cite each fact. Where the material is silent, say so.
+## {h["must_not_change"]}
+   Bullets: the flows, screens, records and connections of the existing service this build must not
+   change, each with its source — what the material says must keep working (a fallback path, a
+   record another system reads, an approval step, a rule). The candidate about what must not change
+   closes as decided only where these bullets cite the material; where the material is silent, one
+   line says so and the candidate is a question.
 """
     lang_name = "Korean" if language == "ko" else "English"
     blocks = "\n\n".join(f"<<<FILE {path}>>>\n{text}\n<<<END {path}>>>"
@@ -662,7 +688,7 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
    Three to five sentences: what it is, who it serves, why, and what this build delivers.
 ## {h["background"]}
    At most six bullets: the problem with its evidence, who it serves, why now.
-## {h["scope"]}
+{existing_sections}## {h["scope"]}
    One paragraph: what works when this build is done, and what it leaves to the increments.
 ## {h["requirements"]}
    Numbered, grouped by user role ("### <role>"). Each requirement says what the user does or sees,
@@ -1344,12 +1370,12 @@ def _titles(doc: str) -> set[str]:
     return {m.group(2).strip().lower() for m in re.finditer(r"^(#{2,4})\s+(.+?)\s*$", doc, re.MULTILINE)}
 
 
-def _lint_structure(doc: str, language: str = "ko") -> list[Finding]:
+def _lint_structure(doc: str, language: str = "ko", existing: bool = False) -> list[Finding]:
     """The sections `build_prompt` asks for, by their titles in the project language, and the NFR line of the requirements."""
     lab = _labels(language)
     titles = _titles(doc)
     findings = [Finding(file=VISION, line=0, term=title, kind="structure")
-                for title in lab["spec"].values() if title.lower() not in titles]
+                for title in _sections_for(lab, existing) if title.lower() not in titles]
     requirements = _section(doc, lab["spec"]["requirements"])
     if requirements is not None and not _NFR.search(requirements):
         findings.append(Finding(file=VISION, line=0, term=f"{lab['spec']['requirements']} · {NFR_LINE}",
@@ -1397,12 +1423,13 @@ def lint_increments(doc: str, *, vision: str, language: str = "ko", sources: Seq
 
 
 def lint(doc: str, *, language: str = "ko", sources: Sequence[str] = (),
-         carried: Sequence[str] = (), answered: Sequence[str] = (), plan: Sequence[str] = ()) -> list[Finding]:
+         carried: Sequence[str] = (), answered: Sequence[str] = (), plan: Sequence[str] = (),
+         existing: bool = False) -> list[Finding]:
     """Checks for vision.md. `sources`: originals loaded this time (what the source cells are matched against). `carried`: the previous version's
     open decisions owned by the PM. `answered`: keys of open decisions answered on the handoff tab. `plan`: the increment names."""
     lab = _labels(language)
     known = _known(sources)
-    findings: list[Finding] = _lint_structure(doc, language)
+    findings: list[Finding] = _lint_structure(doc, language, existing)
     for number, line in enumerate(doc.splitlines(), start=1):
         if line.startswith("#"):
             continue
@@ -1902,16 +1929,33 @@ def _skill_parts(language: str, folder: str, skill_dirs: Sequence[str]) -> tuple
 #: workshop request listed its document's parts. Minimal depth asks a few questions per stage, so the request points at where
 #: the answers are.
 _PARTS = {
-    "ko": lambda lab: "·".join(lab["spec"][k] for k in
-                               ("handoff", "requirements", "questions", "team_values", "do_not_use", "done", "not_now",
-                                "process")),
-    "en": lambda lab: ", ".join(lab["spec"][k] for k in
-                                ("handoff", "requirements", "questions", "team_values", "do_not_use", "done", "not_now",
-                                 "process")),
+    "ko": lambda lab, existing=False: "·".join(lab["spec"][k] for k in _part_keys(existing)),
+    "en": lambda lab, existing=False: ", ".join(lab["spec"][k] for k in _part_keys(existing)),
 }
 
 
-def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), track: "Track" = "app") -> str:
+def _part_keys(existing: bool) -> tuple[str, ...]:
+    head = ("handoff",) + (("current_state", "must_not_change") if existing else ())
+    return head + ("requirements", "questions", "team_values", "do_not_use", "done", "not_now", "process")
+
+
+#: What the requests add for a feature inside an existing service (`supplement.is_existing`): the code is in the workspace, so
+#: Reverse Engineering reads it on its own (it runs on existing code), and the two sections say where to start and what is off
+#: limits — which the code cannot tell it.
+_START_EXISTING = {
+    "ko": (" 이 빌드는 기존 서비스 안의 기능이므로 기존 코드를 같은 작업 공간에 두고 시작하고, vision.md의 현재 상태를 "
+           "출발점으로 삼으며 바꾸면 안 되는 것은 바꾸지 않는다."),
+    "en": (" This build is a feature inside an existing service: start with its existing code in the same workspace, take "
+           "vision.md's Current State as the starting point, and do not change what it lists under What Must Not Change."),
+}
+_RULE_EXISTING = {
+    "ko": "- NEVER vision.md의 바꾸면 안 되는 것에 적힌 흐름·화면·기록·연동을 바꾸지 않는다. 바꿔야 할 것 같으면 먼저 PM에게 묻는다. (handoff)",
+    "en": "- NEVER change a flow, screen, record or connection listed under What Must Not Change in vision.md; if one seems to need changing, ask the PM first. (handoff)",
+}
+
+
+def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), track: "Track" = "app", *,
+                 existing: bool = False) -> str:
     """Contents of `start-prompt.md`: a `## AI-DLC v2` section, then `## AI-DLC v1` (`AIDLC_V1`). The first code block of
     each is its default request — the screen's copy button picks it up by that heading. `folder` is `archive_folder(pid)`;
     `skill_dirs` is where skill-form bundles sit (skill_bundle.folders), empty for none — then the text is what it was.
@@ -1919,7 +1963,7 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
     (`_README_DESIGN`). On the `ai-tool` track the request says the product is the connections, not an app; the `skills`
     track has no start prompt at all (`rollout`)."""
     lab = _labels(language)
-    words = {"{root}": folder, "{plan}": AIDLC_PLAN, "{verified}": AIDLC_VERIFIED, "{v1}": AIDLC_V1, "{parts}": _PARTS[language if language in _PARTS else "ko"](lab),
+    words = {"{root}": folder, "{plan}": AIDLC_PLAN, "{verified}": AIDLC_VERIFIED, "{v1}": AIDLC_V1, "{parts}": _PARTS[language if language in _PARTS else "ko"](lab, existing),
              "{none}": lab["none"], "{pm}": lab["how"]["pm"], "{external}": lab["how"]["external"],
              "{data}": lab["how"]["data"], "{org}": lab["how"]["org"], "{inc}": lab["blocks"]["increment"]}
 
@@ -1932,6 +1976,9 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
     t["inc_rest"] = t["rest"].replace("{target}", lab["blocks"]["increment"] + ": <" + (
         "증분 이름" if language == "ko" else "increment name") + ">")
     t["rest"] = t["rest"].replace("{target}", lab["blocks"]["this"])
+    if existing:
+        for k in ("first", "first_tech", "v1_first", "v1_first_tech"):
+            t[k] += _START_EXISTING.get(language, _START_EXISTING["ko"])
     sk, names = _skill_parts(language, folder, skill_dirs)
     if sk:
         listed = _SKILL_LIST.get(language, _SKILL_LIST["ko"]).replace("{names}", names) if names else ""
@@ -2050,9 +2097,13 @@ _PROJECT_RULES_SKILL = {
 }
 
 
-def project_rules(language: str, folder: str, skill_dirs: Sequence[str] = ()) -> str:
-    """Contents of `project-rules.md`. `folder` is `archive_folder(pid)` and `skill_dirs` as for `start_prompt`."""
+def project_rules(language: str, folder: str, skill_dirs: Sequence[str] = (), *, existing: bool = False) -> str:
+    """Contents of `project-rules.md`. `folder` is `archive_folder(pid)` and `skill_dirs` as for `start_prompt`; `existing` adds
+    the rule that keeps what must not change."""
     text = _PROJECT_RULES.get(language, _PROJECT_RULES["ko"]).replace("{root}", folder)
+    if existing:
+        head, rest = text.split("\n## Mandated\n", 1)
+        text = head.rstrip("\n") + "\n" + _RULE_EXISTING.get(language, _RULE_EXISTING["ko"]) + "\n\n## Mandated\n" + rest
     sk, names = _skill_parts(language, folder, skill_dirs)
     if not sk:
         return text
@@ -2316,7 +2367,7 @@ to the target AI tools.
 
 
 def fixed_files(language: str, folder: str, *, design: bool, skill_dirs: Sequence[str], track: Track,
-                present: Sequence[str]) -> dict[str, str | None]:
+                present: Sequence[str], existing: bool = False) -> dict[str, str | None]:
     """The fixed-text package files for what the zip holds now: name → text, or None for a file this track does not ship.
     Only the names in `present` (the built package) are written, plus `rollout.md` on the `skills` track — a package built
     before a file existed gets it with its start prompt, as before."""
@@ -2325,9 +2376,9 @@ def fixed_files(language: str, folder: str, *, design: bool, skill_dirs: Sequenc
         out[ROLLOUT] = rollout(language, folder, skill_dirs)
         out[START_PROMPT] = out[PROJECT_RULES] = None
     elif START_PROMPT in present:
-        out[START_PROMPT] = start_prompt(language, folder, skill_dirs, track)
+        out[START_PROMPT] = start_prompt(language, folder, skill_dirs, track, existing=existing)
         # The start prompt asks for the project rules, so a package built before they existed gets them too.
-        out[PROJECT_RULES] = project_rules(language, folder, skill_dirs)
+        out[PROJECT_RULES] = project_rules(language, folder, skill_dirs, existing=existing)
     if README in present:
         out[README] = readme(language, design=design, skill_dirs=skill_dirs, track=track)
     return out
@@ -2550,15 +2601,16 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
     # The decision ledger, README, start prompt and project rules are built without a model — the same originals and records yield the same files.
     await s3.put(PACKAGE_PREFIX + LEDGER, ledger)
     await s3.put(PACKAGE_PREFIX + README, readme(language))
-    await s3.put(PACKAGE_PREFIX + START_PROMPT, start_prompt(language, folder))
-    await s3.put(PACKAGE_PREFIX + PROJECT_RULES, project_rules(language, folder))
+    existing = supplement_mod.is_existing(record)
+    await s3.put(PACKAGE_PREFIX + START_PROMPT, start_prompt(language, folder, existing=existing))
+    await s3.put(PACKAGE_PREFIX + PROJECT_RULES, project_rules(language, folder, existing=existing))
     # A row that left the table with a recorded reason did not go missing.
     open_record = await load_open_record(s3) or open_rows.Record()
     left = [supplement_mod.open_key(c.question) for c in open_record.closed]
     plan = [i.name for i in open_record.plan]
     findings = lint(written[VISION], language=language, sources=list(material), carried=state.manifest.carried,
                     answered=[k for k, a in record.open_answers.items() if a.text and not a.unknown] + left,
-                    plan=plan)
+                    plan=plan, existing=supplement_mod.is_existing(record))
     findings += lint_increments(written[INCREMENTS], vision=written[VISION], language=language,
                                 sources=list(material), plan=plan)
     return await state.save(state.manifest.model_copy(update={

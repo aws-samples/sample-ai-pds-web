@@ -19,7 +19,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { STAGE_ORDER } from "@/lib/api/handoff";
 import type {
-  Decision, GateDecision, OpenOption, OpenQuestion, SupplementQuestion, SupplementQuestionId, SupplementUpdate,
+  Decision, GateDecision, OpenOption, ProductContext, OpenQuestion, SupplementQuestion, SupplementQuestionId, SupplementUpdate,
   SupplementView,
 } from "@/lib/api/handoff";
 import type { Dict } from "@/lib/i18n";
@@ -56,11 +56,13 @@ export type GateDraft = { decision: GateDecision | ""; reason: string };
 export type ReviewDraft = { confirmed: boolean; note: string };
 
 const GATE_DECISIONS: GateDecision[] = ["proceed", "anyway", "hold"];
+const PRODUCT_CONTEXTS: ProductContext[] = ["new", "existing"];
 
 export function toUpdate(view: SupplementView, draft: Draft,
                          gate: GateDraft = { decision: view.gate?.decision ?? "", reason: view.gate?.reason ?? "" },
                          review: ReviewDraft = { confirmed: view.review?.confirmed ?? false,
-                                                 note: view.review?.note ?? "" }): SupplementUpdate {
+                                                 note: view.review?.note ?? "" },
+                         context: ProductContext | "" = view.context?.kind ?? ""): SupplementUpdate {
   const answers: SupplementUpdate["answers"] = {};
   for (const q of view.questions) {
     const d = draft[q.id];
@@ -83,6 +85,7 @@ export function toUpdate(view: SupplementView, draft: Draft,
     answers, open_answers,
     gate: gate.decision ? { decision: gate.decision, reason: gate.reason.trim() } : null,
     review: review.confirmed || review.note.trim() ? { confirmed: review.confirmed, note: review.note.trim() } : null,
+    context: context || null,
   };
 }
 
@@ -107,6 +110,7 @@ export function SupplementForm({
   const [gate, setGate] = useState<GateDraft>(() => ({ decision: view.gate?.decision ?? "", reason: view.gate?.reason ?? "" }));
   const [review, setReview] = useState<ReviewDraft>(() => ({ confirmed: view.review?.confirmed ?? false,
                                                              note: view.review?.note ?? "" }));
+  const [context, setContext] = useState<ProductContext | "">(() => view.context?.kind ?? "");
   // Handing off anyway needs its reason — the server refuses it without one.
   const gateIncomplete = gate.decision === "anyway" && !gate.reason.trim();
   // The decision whose answer is being changed (`file#number`), and the answer picked so far.
@@ -276,6 +280,20 @@ export function SupplementForm({
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5 mb-4">
+        <p id="context-title" className="text-sm font-semibold text-slate-900">{t("handoff.supp.context.title")}</p>
+        <p className="mb-2 text-xs text-slate-500">{t("handoff.supp.context.hint")}</p>
+        <div role="radiogroup" aria-labelledby="context-title" className="space-y-1">
+          {PRODUCT_CONTEXTS.map((c) => (
+            <label key={c} className="flex items-start gap-2 text-[13px] text-slate-800 cursor-pointer">
+              <input type="radio" name="context" className="mt-0.5" checked={context === c}
+                     onChange={() => setContext(c)} />
+              {t(`handoff.supp.context.${c}` as keyof Dict)}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5 mb-4">
         <p id="gate-title" className="text-sm font-semibold text-slate-900">{t("handoff.supp.gate.title")}</p>
         <p className="mb-2 text-xs text-slate-500">{t("handoff.supp.gate.hint")}</p>
         <div role="radiogroup" aria-labelledby="gate-title" className="space-y-1">
@@ -414,12 +432,12 @@ export function SupplementForm({
         {message && <span className="text-xs text-slate-500">{message}</span>}
         {!readOnly && gateIncomplete && <span className="text-xs text-amber-700">{t("handoff.supp.gate.reasonMissing")}</span>}
         {!readOnly && (<>
-        <button type="button" disabled={busy || gateIncomplete} onClick={() => onSave(toUpdate(view, draft, gate, review))}
+        <button type="button" disabled={busy || gateIncomplete} onClick={() => onSave(toUpdate(view, draft, gate, review, context))}
                 className="px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-600 disabled:opacity-45">
           {t("handoff.supp.save")}
         </button>
         <button type="button" disabled={busy || gateIncomplete}
-                onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review))}
+                onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review, context))}
                 className="px-4 py-2 rounded-lg bg-violet-600 text-white text-[13px] font-bold hover:bg-violet-700 disabled:opacity-45">
           {t("handoff.supp.saveAndGenerate")}
         </button>

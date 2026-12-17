@@ -45,7 +45,8 @@ _TEXT = {
         "handoff": "인계 시 보완(PM)", "handoff_title": "## 인계 시 보완(PM)",
         "handoff_columns": ("질문", "답", "답한 시각"),
         "unknown": "모름 (열린 결정으로 넘김)", "checking": "확인 중",
-        "gate": "인계 판단", "review": "증분 계획 확인",
+        "gate": "인계 판단", "review": "증분 계획 확인", "context": "제품 맥락",
+        "contexts": {"new": "새 서비스·제품", "existing": "기존 서비스·업무 흐름 안의 기능"},
         "gates": {"proceed": "개발 착수", "anyway": "그래도 인계", "hold": "인계 보류(잠금)"},
         "review_confirmed": "PM 확정", "review_open": "확정 전",
         "forms_title": "## 프로토타입 형태 (PM)",
@@ -65,6 +66,7 @@ _TEXT = {
             "constraints.rules": "지켜야 할 규정·사내 규칙·연동 시스템",
             "assumptions.must_be_true": "성공하려면 사실이어야 하는 것",
             "assumptions.failure_reasons": "실패할 가능성이 가장 큰 이유",
+            "context.must_not_change": "기존 서비스에서 이번 빌드가 바꾸면 안 되는 흐름·화면·기록·연동",
         },
     },
     "en": {
@@ -79,7 +81,8 @@ _TEXT = {
         "handoff": "Added at handoff (PM)", "handoff_title": "## Added at handoff (PM)",
         "handoff_columns": ("Question", "Answer", "Answered at"),
         "unknown": "Unknown (moved to open decisions)", "checking": "Being checked with",
-        "gate": "Handoff judgment", "review": "Increment plan review",
+        "gate": "Handoff judgment", "review": "Increment plan review", "context": "Product context",
+        "contexts": {"new": "A new service or product", "existing": "A feature inside a service or workflow already in use"},
         "gates": {"proceed": "Start development", "anyway": "Hand off anyway", "hold": "Hold (locked)"},
         "review_confirmed": "PM confirmed", "review_open": "Not confirmed",
         "forms_title": "## Prototype form (PM)",
@@ -101,6 +104,7 @@ _TEXT = {
             "constraints.rules": "Regulations, internal rules and systems to work with",
             "assumptions.must_be_true": "What must be true to succeed",
             "assumptions.failure_reasons": "The most likely reasons it would fail",
+            "context.must_not_change": "The flows, screens, records and connections of the existing service this build must not change",
         },
     },
 }
@@ -276,6 +280,8 @@ def _handoff_rows(record: supplement_mod.Supplement, lab: dict) -> list[tuple[st
     if record.gate is not None:
         text = lab["gates"][record.gate.decision] + (f" — {record.gate.reason}" if record.gate.reason else "")
         rows.append((lab["gate"], text, record.gate.updated_at))
+    if record.context is not None:
+        rows.append((lab["context"], lab["contexts"][record.context.kind], record.context.updated_at))
     if record.review is not None:
         text = (lab["review_confirmed"] if record.review.confirmed else lab["review_open"]) + (
             f" — {record.review.note}" if record.review.note else "")
