@@ -1728,16 +1728,23 @@ def archive_folder(pid: str) -> str:
 #: must yield the same sentences for a person to paste them as is. Paths are relative to the project root and `{root}` is
 #: `archive_folder`.
 #:
-#: **The request runs the composer at minimal depth (`AIDLC_PLAN`).** Observed (a workshop run, AI-DLC 2.11.x): a request of
-#: the shape `/aidlc compose --depth minimal --test-strategy minimal "build it from <document>; follow its requirements,
-#: scope, done criteria and process conditions as written"` had the composer drop every Ideation stage the document already
-#: answered, asked four questions in Requirements Analysis — only the one the document left to the reader, and a follow-up —
-#: and went on to Build and Test. The stock plans asked far more: on a plan with Ideation, Intent Capture asked the PM to
-#: confirm, one question each, what vision.md already states (observed, one project, 2.11.3); `--scope classic` still runs
-#: each stage at the standard depth. Minimal depth caps each stage at a few questions, so the document must carry the
-#: answers — the request names its parts to follow. The composer shows its EXECUTE/SKIP grid for approval before it runs,
-#: which is where a stage can be added or dropped; the note says so.
-AIDLC_PLAN = "compose --depth minimal --test-strategy minimal"
+#: **The request starts AI-DLC's `classic` plan at minimal depth (`AIDLC_PLAN`).** It used to run the composer
+#: (`compose --depth minimal --test-strategy minimal`): observed once (a workshop run, AI-DLC 2.11.x), it dropped every
+#: Ideation stage the document answered, asked four questions in Requirements Analysis and went on to Build and Test. But
+#: the composer picks again on every run: five teams starting the same package with that request got different plans (one
+#: on `express` with no Practices Discovery, four on `classic`, one of them with Infrastructure Design added), because a
+#: custom plan lands on the nearest stock scope and a tie goes alphabetically (aidlc-graph `customPlanBase`). A stock scope
+#: is created as it is, with no composer: `classic` skips the seven Ideation stages this package answers and runs Inception
+#: and Construction through Build and Test, so the same package yields the same plan. Its conditional stages (Reverse
+#: Engineering, NFR Requirements, Refined Mockups …) decide at their turn from their own conditions, so the document carries
+#: the facts they read — the existing system, the NFR line, the question table — rather than the request naming stages: text
+#: inside a pasted document never counts as naming a stage, and `--add` of a stage `classic` already holds changes nothing
+#: ("the classic plan already runs …"). Minimal depth caps each stage at a few questions, so the document must carry the
+#: answers — the request names its parts to follow. Checked against AI-DLC `AIDLC_VERIFIED`; on a new release, start the same
+#: package once and compare its stage table with the note before changing the version.
+AIDLC_PLAN = "--scope classic --depth minimal --test-strategy minimal"
+#: The AI-DLC release the requests were checked against (stage names, the `classic` plan, the rule shape of memory/project.md).
+AIDLC_VERIFIED = "2.12"
 #: How a request starts on AI-DLC v1 (the `v1` branch, rules 1.x), which some teams still run. v1 has no `/aidlc` command and
 #: no plan flags: its rules are installed where the agent reads project rules, and a request starting with this phrase
 #: activates them (v1 README "Usage"). It needs no skips either — v1 has no Ideation or mockup stages, and goes from
@@ -1767,12 +1774,17 @@ _START_PROMPT = {
         "inc_first": ("./{root}/increments.md의 '{inc}: <증분 이름>' 절을 기존 코드에 더한다. 그 절의 시작 조건·"
                       "요구사항·걸린 질문·완료 기준과 ./{root}/vision.md의 진행 조건을 그대로 따르고, 시작 조건이 "
                       "채워지지 않았으면 시작하지 않는다."),
-        "plan_note": ("요청 앞의 `{plan}`은 AI-DLC의 구성 도우미(composer)가 요청과 문서를 읽고 실행할 단계와 "
-                      "건너뛸 단계를 제안하게 합니다. 제안은 승인을 받은 뒤 실행되므로, 이 패키지가 이미 답한 "
-                      "아이디어 단계(의도 파악, 타당성, 범위 정의, 화면 초안)가 들어 있으면 승인할 때 빼고, 필요한 "
-                      "단계가 빠졌으면 더합니다. `--depth minimal`은 단계마다 질문을 몇 개로 줄이고, `--test-strategy "
-                      "minimal`은 요구사항마다 필요한 테스트만 만듭니다. 그래서 답은 문서에 있어야 하고, 요청이 따를 "
-                      "부분을 이름으로 짚습니다. 더 깊게 진행하려면 두 값을 바꿔 시작합니다."),
+        "plan_note": ("요청 앞의 `{plan}`은 AI-DLC의 classic 계획으로 시작합니다. classic은 이 패키지가 이미 답한 "
+                      "아이디어 단계(의도 파악, 시장 조사, 타당성, 범위 정의, 화면 초안)를 건너뛰고 요구사항 분석부터 "
+                      "빌드·테스트까지 갑니다. 구성 도우미(composer)에 맡기지 않으므로 같은 패키지는 언제 시작해도 같은 "
+                      "단계 표로 시작합니다. 기존 코드 분석, 비기능 요구사항, 화면 다듬기 같은 조건부 단계는 그 단계에 "
+                      "이르렀을 때 조건을 보고 실행되고, 문서가 그 근거(기존 시스템, NFR 줄, 질문 표)를 줍니다. 단계를 "
+                      "빼거나 더하려면 시작한 뒤 `/aidlc --skip <단계>`나 `/aidlc --add <단계>`를 씁니다. `--depth "
+                      "minimal`은 단계마다 질문을 몇 개로 줄이고, `--test-strategy minimal`은 요구사항마다 필요한 "
+                      "테스트만 만듭니다. 그래서 답은 문서에 있어야 하고, 요청이 따를 부분을 이름으로 짚습니다. 더 깊게 "
+                      "진행하려면 두 값을 바꿔 시작합니다."),
+        "verified": ("이 요청은 AI-DLC {verified}에서 확인했습니다. 다른 버전에서는 시작한 뒤 단계 표가 위 설명과 맞는지 "
+                     "먼저 확인합니다."),
         "rules_note": ("`project-rules.md`는 이 패키지를 쓰는 규칙(범위 밖 기능, 요청하지 않은 서비스, 프로토타입, "
                        "열린 질문)을 AI-DLC 규칙 형식으로 적은 것입니다. memory/project.md에 들어가면 대화가 길어지거나 새 "
                        "채팅에서 `/aidlc --resume`으로 이어 가도 모든 단계가 읽습니다. 요청이 옮기지 못했다면 시작 전에 "
@@ -1812,13 +1824,18 @@ _START_PROMPT = {
                       "Follow that section's start condition, requirements, questions and done criteria, and the "
                       "process conditions of ./{root}/vision.md, as written; do not start while its start "
                       "condition is unmet."),
-        "plan_note": ("The `{plan}` in front of the request has AI-DLC's composer read the request and the document "
-                      "and propose which stages to run and which to skip. The proposal runs only once approved: if it "
-                      "holds Ideation stages this package already answers (intent, feasibility, scope, rough mockups), "
-                      "drop them at the approval, and add a stage it left out that you need. `--depth minimal` keeps each "
-                      "stage to a few questions and `--test-strategy minimal` writes the tests each requirement needs, "
-                      "so the answers must be in the document and the request names the parts to follow. For a deeper "
-                      "run, start with other values for the two."),
+        "plan_note": ("The `{plan}` in front of the request starts AI-DLC's classic plan. It skips the Ideation stages "
+                      "this package already answers (intent, market research, feasibility, scope, rough mockups) and runs "
+                      "from Requirements Analysis to Build and Test. No composer picks the stages, so the same package "
+                      "starts with the same stage table every time. Conditional stages such as Reverse Engineering, NFR "
+                      "Requirements and Refined Mockups decide at their turn from their own conditions, and the document "
+                      "gives them the facts (the existing system, the NFR line, the question table). To drop or add a "
+                      "stage, use `/aidlc --skip <stage>` or `/aidlc --add <stage>` once it has started. `--depth "
+                      "minimal` keeps each stage to a few questions and `--test-strategy minimal` writes the tests each "
+                      "requirement needs, so the answers must be in the document and the request names the parts to "
+                      "follow. For a deeper run, start with other values for the two."),
+        "verified": ("These requests were checked with AI-DLC {verified}. On another version, check after the start that "
+                     "the stage table matches this note."),
         "rules_note": ("`project-rules.md` holds the rules for using this package (features out of scope, services "
                        "nobody asked for, the prototype, open questions) in AI-DLC's rule shape. In memory/project.md "
                        "every stage reads them, even when the conversation grows long or a new chat goes on with "
@@ -1902,7 +1919,7 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
     (`_README_DESIGN`). On the `ai-tool` track the request says the product is the connections, not an app; the `skills`
     track has no start prompt at all (`rollout`)."""
     lab = _labels(language)
-    words = {"{root}": folder, "{plan}": AIDLC_PLAN, "{v1}": AIDLC_V1, "{parts}": _PARTS[language if language in _PARTS else "ko"](lab),
+    words = {"{root}": folder, "{plan}": AIDLC_PLAN, "{verified}": AIDLC_VERIFIED, "{v1}": AIDLC_V1, "{parts}": _PARTS[language if language in _PARTS else "ko"](lab),
              "{none}": lab["none"], "{pm}": lab["how"]["pm"], "{external}": lab["how"]["external"],
              "{data}": lab["how"]["data"], "{org}": lab["how"]["org"], "{inc}": lab["blocks"]["increment"]}
 
@@ -1924,10 +1941,10 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
             narrow = _START_AI_TOOL.get(language, _START_AI_TOOL["ko"]).replace("{sk}", sk)
             for k in ("first", "first_tech", "v1_first", "v1_first_tech", "inc_first"):
                 t[k] += narrow
-    # The v2 request quotes its words after the flags, as `/aidlc compose` takes them; the texts use no double quote.
+    # The v2 request quotes its words after the flags, as `/aidlc --scope` takes them; the texts use no double quote.
     return (f"{t['title']}\n\n{t['lead']}\n\n"
             f"## AI-DLC v2\n\n```text\n/aidlc {AIDLC_PLAN} \"{t['first']} {t['rules']} {t['rest']}\"\n```\n\n"
-            f"{t['plan_note']}\n\n{t['rules_note']}\n\n{t['codex']}\n\n{t['tech_note']}\n\n"
+            f"{t['plan_note']}\n\n{t['verified']}\n\n{t['rules_note']}\n\n{t['codex']}\n\n{t['tech_note']}\n\n"
             f"```text\n/aidlc {AIDLC_PLAN} \"{t['first_tech']} {t['rules']} {t['rest']}\"\n```\n\n"
             f"{t['inc_lead']}\n\n"
             f"```text\n/aidlc {AIDLC_PLAN} \"{t['inc_first']} {t['inc_rest']}\"\n```\n\n"

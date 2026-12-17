@@ -1275,12 +1275,12 @@ def test_the_start_prompt_and_readme_ask_for_who_confirmed_an_external_fact_and_
     assert "who confirmed it and when" in package._README["en"]
 
 
-def test_both_requests_run_the_composer_at_minimal_depth_on_the_document():
-    """Observed (a workshop run): `/aidlc compose --depth minimal --test-strategy minimal "build it from <document>;
-    follow its parts as written"` dropped the stages the document answered and asked a handful of questions, where the
-    stock plans asked the PM to confirm what the document already states. Each request carries the flags right after
-    `/aidlc` — the engine reads them from there — and quotes the rest; the request names the document's parts to
-    follow, and the before-build questions are asked where the run starts."""
+def test_both_requests_start_the_classic_plan_at_minimal_depth_on_the_document():
+    """The requests used to run the composer, which picks again on every run: five teams starting the same package got
+    different plans. A stock scope is created as it is, so the same package yields the same plan; `classic` skips the
+    Ideation stages the package answers. Each request carries the flags right after `/aidlc` — the engine reads them from
+    there — and quotes the rest; the request names the document's parts to follow, and the before-build questions are asked
+    where the run starts. The release the requests were checked against is named, for the next version to be checked."""
     for language, starts_at, parts in (("ko", "요구사항 분석 단계에서", "그대로 따"),
                                        ("en", "in Requirements Analysis", "as written")):
         v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
@@ -1294,7 +1294,8 @@ def test_both_requests_run_the_composer_at_minimal_depth_on_the_document():
         # The third adds an increment to the code the earlier builds left, asking that increment's questions.
         assert "./x-handoff/increments.md" in requests[2] and lab["blocks"]["increment"] + ": <" in requests[2]
         assert v2.count(package.AIDLC_PLAN) == 4
-    assert package.AIDLC_PLAN == "compose --depth minimal --test-strategy minimal"
+        assert f"AI-DLC {package.AIDLC_VERIFIED}" in v2
+    assert package.AIDLC_PLAN == "--scope classic --depth minimal --test-strategy minimal"
 
 
 def test_v1_requests_start_with_its_phrase_and_carry_no_v2_plan():
