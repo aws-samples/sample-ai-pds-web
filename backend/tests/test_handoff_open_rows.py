@@ -3,10 +3,25 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from aipds.handoff import open_rows, supplement
 from aipds.handoff.package import _labels
 from aipds.handoff.readiness import assess
 from test_handoff_readiness import A1, D
+
+
+@pytest.fixture(autouse=True)
+def _no_always_asked(monkeypatch):
+    """The tests here are about other things; the question asked whatever the material holds (supplement.ALWAYS_ASKED) is
+    checked on its own, with `always_asked`."""
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset())
+
+
+@pytest.fixture
+def always_asked(monkeypatch):
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset({"constraints.nfr"}))
+
 
 LAB = _labels("ko")
 SPEC = D + "prototype/prototype-spec.md"
@@ -232,3 +247,18 @@ def test_the_team_section_is_code_rendered_and_replaces_what_the_model_wrote():
     out = open_rows.insert_section(doc.replace("## 개발팀이 정할 값\n모델이 쓴 것\n\n", ""), title, body, after=after)
     assert out.index("## 질문") < out.index("## 개발팀이 정할 값") < out.index("## 쓰지 말 것")
     assert "| 표 |" in out
+
+
+
+def test_unanswered_non_functional_needs_become_a_candidate(always_asked):
+    words = {"constraints.nfr": "비기능 요구"}
+    candidates, _ = open_rows.collect(assess(A1, {}), supplement.Supplement(), {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
+    assert [(c.key, c.kind, c.text, c.source) for c in candidates if c.kind == "topic"] == [
+        ("topic:constraints.nfr", "topic", "비기능 요구", LAB["missing"])]
+    known = supplement.Supplement(answers={"constraints.nfr": supplement.Answer(text="운영팀만 보고 1년 보관", updated_at="t")})
+    candidates, _ = open_rows.collect(assess(A1, {}), known, {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
+    assert not [c for c in candidates if c.kind == "topic"]
+    # "Don't know" stays a question, sourced from the handoff answer.
+    unknown = supplement.Supplement(answers={"constraints.nfr": supplement.Answer(text="", unknown=True, updated_at="t")})
+    candidates, _ = open_rows.collect(assess(A1, {}), unknown, {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
+    assert [c.source for c in candidates if c.kind == "topic"] == [HANDOFF]

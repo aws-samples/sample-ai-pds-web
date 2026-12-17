@@ -54,7 +54,7 @@ export interface Readiness {
  *  sentences. */
 export const SUPPLEMENT_QUESTION_IDS = [
   "problem.evidence", "problem.why_now", "goals.success", "non_goals.list",
-  "constraints.rules", "assumptions.must_be_true", "assumptions.failure_reasons",
+  "constraints.rules", "constraints.nfr", "assumptions.must_be_true", "assumptions.failure_reasons",
 ] as const;
 export type SupplementQuestionId = (typeof SUPPLEMENT_QUESTION_IDS)[number];
 

@@ -861,6 +861,8 @@ export const en: Record<keyof typeof ko, string> = {
   "handoff.q.non_goals.list.hint": "Include features the prototype specification left for later, if they stay out of this product.",
   "handoff.q.constraints.rules": "Are there regulations, company rules or existing systems it must work with?",
   "handoff.q.constraints.rules.hint": "State facts, not technology names. Example: customer personal data must stay in the country",
+  "handoff.q.constraints.nfr": "Who may see or change what, how long are records kept, how many people use it at once, and are there conditions on data sent outside?",
+  "handoff.q.constraints.nfr.hint": "Always asked, even when the material is silent. Left blank, it stays a question for development. Example: only the operations team sees the measurement records, kept for a year; customer photos have faces masked before they are sent outside",
   "handoff.q.assumptions.must_be_true": "What must be true for this product to succeed?",
   "handoff.q.assumptions.must_be_true.hint": "Premises that are not confirmed yet but success depends on.",
   "handoff.q.assumptions.failure_reasons": "If this product fails, what are the three most likely reasons?",

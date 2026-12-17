@@ -69,10 +69,16 @@ QUESTIONS: tuple[tuple[str, str], ...] = (
     ("goals.success", "goals"),
     ("non_goals.list", "non_goals"),
     ("constraints.rules", "constraints"),
+    ("constraints.nfr", "constraints"),
     ("assumptions.must_be_true", "assumptions"),
     ("assumptions.failure_reasons", "assumptions"),
 )
 _QUESTION_IDS = frozenset(qid for qid, _ in QUESTIONS)
+#: Asked whatever the material holds. The non-functional needs: a constraints section the material covers rarely says who may
+#: see or change what, how long records are kept, how many use it at once or what may be sent outside — observed (an AI-DLC
+#: review of a real package): vision.md said all four were missing, the run skipped NFR Requirements, and the build handles
+#: photos with personal data sent to an outside model. Unanswered, it becomes a question candidate (handoff/open_rows).
+ALWAYS_ASKED = frozenset({"constraints.nfr"})
 
 #: Upper bound for one answer. The screen is a multi-line input; anything beyond this is a pasted document — that is the job of uploads.
 MAX_ANSWER_CHARS = 4000
@@ -312,7 +318,7 @@ def view(readiness: Readiness, record: Supplement,
     superseded: list[QuestionView] = []
     for qid, section in QUESTIONS:
         entry = QuestionView(id=qid, section=section, answer=record.answers.get(qid))
-        if section in open_sections:
+        if section in open_sections or qid in ALWAYS_ASKED:
             active.append(entry)
         elif entry.answer is not None:
             superseded.append(entry)

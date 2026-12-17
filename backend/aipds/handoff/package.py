@@ -435,6 +435,8 @@ _SUPPLEMENT_TOPICS = {
     "goals.success": "What must change, by how much, by when, for launch to count as success",
     "non_goals.list": "What this product will deliberately not build",
     "constraints.rules": "Regulations, internal rules, and existing systems it must work with",
+    "constraints.nfr": ("Non-functional needs: who may see or change what, how long records are kept, how many use it at "
+                        "once, and the conditions on data sent outside"),
     "assumptions.must_be_true": "What must be true for the product to succeed",
     "assumptions.failure_reasons": "The most likely reasons the product would fail",
 }
@@ -776,7 +778,9 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
    see or change what, how long records are kept, how many users at once, how soon an answer must
    appear, what must keep working when something fails. Where the material says it follows the
    current system as it is (sign-in, security), write "no new requirement" for that; where it is
-   silent, say so.
+   silent, say so. The PM's answer on non-functional needs is material too; where both are silent,
+   the candidate about them is a question — one that blocks this build when it decides what data is
+   kept or who may see or do what (the "blocks" test below).
 ## {h["questions"]}
    The heading only. The table is built from your question JSON and put here; the document may
    refer to its rows by ID.

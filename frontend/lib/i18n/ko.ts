@@ -906,6 +906,8 @@ export const ko = {
   "handoff.q.non_goals.list.hint": "프로토타입 명세에 \"나중에\"로 적힌 기능도 이번에 만들지 않을 것이라면 적어 주세요.",
   "handoff.q.constraints.rules": "반드시 지켜야 할 규제, 사내 규칙, 함께 동작해야 할 기존 시스템이 있나요?",
   "handoff.q.constraints.rules.hint": "기술 이름이 아니라 사실로 적어 주세요. 예: 고객 개인정보는 국내에만 보관해야 한다",
+  "handoff.q.constraints.nfr": "누가 무엇을 보고 바꿀 수 있는지, 기록을 얼마나 보관하는지, 동시에 몇 명이 쓰는지, 밖으로 보내는 데이터에 조건이 있나요?",
+  "handoff.q.constraints.nfr.hint": "자료에 없어도 항상 여쭙니다. 비어 있으면 개발 쪽 질문으로 남습니다. 예: 측정 기록은 운영팀만 보고 1년 보관한다. 고객 사진은 외부로 보내기 전에 얼굴을 가린다",
   "handoff.q.assumptions.must_be_true": "이 제품이 성공하려면 무엇이 참이어야 하나요?",
   "handoff.q.assumptions.must_be_true.hint": "아직 확인하지 않았지만 성공에 꼭 필요한 전제를 적어 주세요.",
   "handoff.q.assumptions.failure_reasons": "이 제품이 실패한다면 가장 그럴듯한 이유 세 가지는 무엇인가요?",

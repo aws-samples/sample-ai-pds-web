@@ -66,6 +66,7 @@ _TEXT = {
             "problem.evidence": "문제가 실제로 있다는 근거", "problem.why_now": "지금 풀어야 하는 이유",
             "goals.success": "성공의 기준", "non_goals.list": "만들지 않을 것",
             "constraints.rules": "지켜야 할 규정·사내 규칙·연동 시스템",
+            "constraints.nfr": "비기능 요구(열람·변경 권한, 기록 보관 기간, 동시 사용, 밖으로 보내는 데이터의 조건)",
             "assumptions.must_be_true": "성공하려면 사실이어야 하는 것",
             "assumptions.failure_reasons": "실패할 가능성이 가장 큰 이유",
             "context.must_not_change": "기존 서비스에서 이번 빌드가 바꾸면 안 되는 흐름·화면·기록·연동",
@@ -106,6 +107,8 @@ _TEXT = {
             "problem.why_now": "Why it must be solved now",
             "goals.success": "What counts as success", "non_goals.list": "What will not be built",
             "constraints.rules": "Regulations, internal rules and systems to work with",
+            "constraints.nfr": ("Non-functional needs (who may see or change what, how long records are kept, how many "
+                                "use it at once, conditions on data sent outside)"),
             "assumptions.must_be_true": "What must be true to succeed",
             "assumptions.failure_reasons": "The most likely reasons it would fail",
             "context.must_not_change": "The flows, screens, records and connections of the existing service this build must not change",

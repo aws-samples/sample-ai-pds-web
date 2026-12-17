@@ -20,6 +20,19 @@ from fakes.fake_runner import FakeRunner
 from fakes.in_memory_s3 import FakeS3Store
 from test_handoff_readiness import A1, B, D, QUESTIONS
 
+
+@pytest.fixture(autouse=True)
+def _no_always_asked(monkeypatch):
+    """The tests here are about other things; the question asked whatever the material holds (supplement.ALWAYS_ASKED) is
+    checked on its own, with `always_asked`."""
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset())
+
+
+@pytest.fixture
+def always_asked(monkeypatch):
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset({"constraints.nfr"}))
+
+
 STRATEGY = D + "product-strategy/strategy-questions.md"
 
 
@@ -298,3 +311,11 @@ def test_needed_only_before_release_is_kept_on_its_own_and_reaches_the_ledger():
     back = supplement.apply(rec, supplement.SupplementUpdate(open_answers={
         key: supplement.OpenAnswerIn(question="사진 외부 전송 검토", pending_with="법무팀")}), now="t2")
     assert not back.open_answers[key].release_only and back.open_answers[key].updated_at == "t2"
+
+
+
+def test_the_non_functional_needs_are_asked_whatever_the_material_holds(always_asked):
+    """A covered constraints section rarely says who may see what, how long records are kept, how many use it at once or
+    what may be sent outside — so it is asked even when every section is sourced."""
+    v = supplement.view(assess(A1, {}), supplement.Supplement())
+    assert [q.id for q in v.questions] == ["constraints.nfr"] and v.superseded == []

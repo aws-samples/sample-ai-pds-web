@@ -214,7 +214,7 @@ def collect(readiness: Readiness, record: supplement_mod.Supplement, material: M
     open_sections = {s.key for s in readiness.sections if s.status in ("partial", "missing")}
     for qid, section in supplement_mod.QUESTIONS:
         answer = record.answers.get(qid)
-        if section in open_sections and (answer is None or answer.unknown):
+        if (section in open_sections or qid in supplement_mod.ALWAYS_ASKED) and (answer is None or answer.unknown):
             candidates.append(Candidate(key="topic:" + qid, kind="topic", text=topics.get(qid, qid),
                                         source=ledger_handoff if answer else lab["missing"]))
     # A feature inside an existing service: what it must not change is a fact only the business knows, so it is always a
