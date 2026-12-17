@@ -1918,9 +1918,11 @@ def start_prompt(language: str, folder: str, skill_dirs: Sequence[str] = (), tra
 #: The package's rules in AI-DLC's rule shape, for the space's `memory/project.md`. Why a rule file and not only the request:
 #: AI-DLC reads every rule file whole at each stage's start (2.11.3 `aidlc-steering.ts` resolvedRuleBundle), while the first
 #: request is one chat message — a run goes on from files, not the conversation (`/aidlc --resume`), and Construction runs
-#: long after it. The headings and the `NEVER …`/`ALWAYS …` one-per-line shape are those of the seeded project.md: Practices
-#: Discovery appends its affirmed rules under the same two headings and keeps the lines already there. The AI-DLC TTT field
-#: experiment found a NEVER rule against services nobody asked for is what stopped that drift.
+#: long after it. The headings and the `- NEVER …`/`- ALWAYS …` list items, one rule per item on one line, are those of the
+#: seeded project.md (2.12.1: `<!-- Format: - NEVER [behavior] (affirmed [date]) -->`): Practices Discovery appends its affirmed
+#: rules under the same two headings in that shape and keeps the lines already there. Bare `NEVER …` lines were read as rules
+#: there too, but in Markdown consecutive bare lines are one paragraph, and the seed's own lines are list items. The AI-DLC TTT
+#: field experiment found a NEVER rule against services nobody asked for is what stopped that drift.
 #:
 #: Only rules about what to build and how to treat this package — never technology, which is the team's technical environment
 #: document (`TECH_ENV`). Paths are relative to the project root, with `{root}` as in `start_prompt`. Fixed text, like the start
@@ -1934,20 +1936,20 @@ _PROJECT_RULES = {
 
 ## Forbidden
 
-NEVER 지금 만드는 빌드에 없는 기능을 만들지 않는다. 이번 빌드는 ./{root}/vision.md의 요구사항, 증분은 ./{root}/increments.md의 그 절이 범위이며, 이번 빌드에서 하지 않는 것과 다른 증분의 기능도 만들지 않는다. 필요해 보이면 먼저 PM에게 묻는다. (handoff)
-NEVER 요구사항이 요청하지 않은 서비스·서버·외부 연동을 새로 만들지 않는다. (handoff)
-NEVER ./{root}/discovery/prototype/의 프로토타입을 코드나 기술 선택의 출발점으로 쓰지 않는다. 프로토타입은 동작을 참고하는 자료다. (handoff)
-NEVER vision.md 질문 표에서 막는 것이 지금 빌드이고 그동안이 "없음"인 결정을 추측으로 채우지 않는다. (handoff)
-NEVER vision.md의 쓰지 말 것에 적힌 값을 요구사항이나 기본값으로 쓰지 않는다. (handoff)
+- NEVER 지금 만드는 빌드에 없는 기능을 만들지 않는다. 이번 빌드는 ./{root}/vision.md의 요구사항, 증분은 ./{root}/increments.md의 그 절이 범위이며, 이번 빌드에서 하지 않는 것과 다른 증분의 기능도 만들지 않는다. 필요해 보이면 먼저 PM에게 묻는다. (handoff)
+- NEVER 요구사항이 요청하지 않은 서비스·서버·외부 연동을 새로 만들지 않는다. (handoff)
+- NEVER ./{root}/discovery/prototype/의 프로토타입을 코드나 기술 선택의 출발점으로 쓰지 않는다. 프로토타입은 동작을 참고하는 자료다. (handoff)
+- NEVER vision.md 질문 표에서 막는 것이 지금 빌드이고 그동안이 "없음"인 결정을 추측으로 채우지 않는다. (handoff)
+- NEVER vision.md의 쓰지 말 것에 적힌 값을 요구사항이나 기본값으로 쓰지 않는다. (handoff)
 
 ## Mandated
 
-ALWAYS 무엇을, 누구를 위해, 왜 만드는지는 ./{root}/vision.md(이번 빌드)와 ./{root}/increments.md(그다음 빌드)를 따르고, 근거는 ./{root}/discovery/, PM이 정한 결정은 ./{root}/decisions.md에서 확인한다. (handoff)
-ALWAYS vision.md 인계 상태에 잠금이 적혀 있으면 PM이 판단하기 전에는 시작하지 않는다. (handoff)
-ALWAYS ./{root}/technical-environment.md가 있으면 기술 스택·도구·금지 사항은 그 문서를 따른다. (handoff)
-ALWAYS vision.md 질문 표에서 막는 것이 지금 빌드이고 그동안이 "없음"인 결정은 설계에 들어가기 전에 묻고, 그동안에 값이 있는 결정은 그 값을 설정으로 두어 바꿀 수 있게 만든다. 다른 빌드에 걸린 질문은 그 빌드를 시작할 때 묻는다. (handoff)
-ALWAYS 답하는 방법이 "외부 확인"·"데이터 수령"·"조직·제도"인 결정은 누가 언제 확인했는지와 함께 받고, 그것이 없으면 확정하지 않고 열린 질문으로 남긴다. (handoff)
-ALWAYS "(추정)"이나 "(가정)"이 붙은 값은 실측 방법을 정하기 전에는 목표나 기준선으로 확정하지 않는다. (handoff)
+- ALWAYS 무엇을, 누구를 위해, 왜 만드는지는 ./{root}/vision.md(이번 빌드)와 ./{root}/increments.md(그다음 빌드)를 따르고, 근거는 ./{root}/discovery/, PM이 정한 결정은 ./{root}/decisions.md에서 확인한다. (handoff)
+- ALWAYS vision.md 인계 상태에 잠금이 적혀 있으면 PM이 판단하기 전에는 시작하지 않는다. (handoff)
+- ALWAYS ./{root}/technical-environment.md가 있으면 기술 스택·도구·금지 사항은 그 문서를 따른다. (handoff)
+- ALWAYS vision.md 질문 표에서 막는 것이 지금 빌드이고 그동안이 "없음"인 결정은 설계에 들어가기 전에 묻고, 그동안에 값이 있는 결정은 그 값을 설정으로 두어 바꿀 수 있게 만든다. 다른 빌드에 걸린 질문은 그 빌드를 시작할 때 묻는다. (handoff)
+- ALWAYS 답하는 방법이 "외부 확인"·"데이터 수령"·"조직·제도"인 결정은 누가 언제 확인했는지와 함께 받고, 그것이 없으면 확정하지 않고 열린 질문으로 남긴다. (handoff)
+- ALWAYS "(추정)"이나 "(가정)"이 붙은 값은 실측 방법을 정하기 전에는 목표나 기준선으로 확정하지 않는다. (handoff)
 """,
     "en": """# AI-DLC project rules — development handoff package
 
@@ -1958,20 +1960,20 @@ the team's technical environment document's to set.
 
 ## Forbidden
 
-NEVER build a feature the build at hand does not hold: this build is the Requirements of ./{root}/vision.md, an increment is its section of ./{root}/increments.md, and neither what this build leaves out nor another increment's feature is built. If one seems needed, ask the PM first. (handoff)
-NEVER create a service, server or external integration the requirements do not ask for. (handoff)
-NEVER use the prototype in ./{root}/discovery/prototype/ as the starting point for code or technology choices; it is a reference for behaviour. (handoff)
-NEVER fill in with a guess a decision in vision.md's question table that blocks the build at hand with "None" meanwhile. (handoff)
-NEVER use a value under Do Not Use in vision.md as a requirement or a default. (handoff)
+- NEVER build a feature the build at hand does not hold: this build is the Requirements of ./{root}/vision.md, an increment is its section of ./{root}/increments.md, and neither what this build leaves out nor another increment's feature is built. If one seems needed, ask the PM first. (handoff)
+- NEVER create a service, server or external integration the requirements do not ask for. (handoff)
+- NEVER use the prototype in ./{root}/discovery/prototype/ as the starting point for code or technology choices; it is a reference for behaviour. (handoff)
+- NEVER fill in with a guess a decision in vision.md's question table that blocks the build at hand with "None" meanwhile. (handoff)
+- NEVER use a value under Do Not Use in vision.md as a requirement or a default. (handoff)
 
 ## Mandated
 
-ALWAYS take what to build, for whom and why from ./{root}/vision.md (this build) and ./{root}/increments.md (the builds after it), the evidence from ./{root}/discovery/, and the PM's decisions from ./{root}/decisions.md. (handoff)
-ALWAYS stay before the start while vision.md's Handoff Status says it is locked, until the PM decides. (handoff)
-ALWAYS follow ./{root}/technical-environment.md, when it exists, for the stack, tools and what is not allowed. (handoff)
-ALWAYS ask before any design the decisions in vision.md's question table that block the build at hand with "None" meanwhile, and build those with a value meanwhile with that value as a setting, so the answer can drop in later; ask another build's questions when it starts. (handoff)
-ALWAYS take the answer to a question answered by an "External check", "Data to receive" or an "Organizational decision" together with who confirmed it and when; without that, keep it open. (handoff)
-ALWAYS settle how a value marked "(estimated)" or "(assumed)" will be measured before using it as a target or a baseline. (handoff)
+- ALWAYS take what to build, for whom and why from ./{root}/vision.md (this build) and ./{root}/increments.md (the builds after it), the evidence from ./{root}/discovery/, and the PM's decisions from ./{root}/decisions.md. (handoff)
+- ALWAYS stay before the start while vision.md's Handoff Status says it is locked, until the PM decides. (handoff)
+- ALWAYS follow ./{root}/technical-environment.md, when it exists, for the stack, tools and what is not allowed. (handoff)
+- ALWAYS ask before any design the decisions in vision.md's question table that block the build at hand with "None" meanwhile, and build those with a value meanwhile with that value as a setting, so the answer can drop in later; ask another build's questions when it starts. (handoff)
+- ALWAYS take the answer to a question answered by an "External check", "Data to receive" or an "Organizational decision" together with who confirmed it and when; without that, keep it open. (handoff)
+- ALWAYS settle how a value marked "(estimated)" or "(assumed)" will be measured before using it as a target or a baseline. (handoff)
 """,
 }
 
@@ -1984,24 +1986,24 @@ ALWAYS settle how a value marked "(estimated)" or "(assumed)" will be measured b
 _PROJECT_RULES_SKILL = {
     "ko": {
         "forbidden": [
-            "NEVER AI 도구 형태로 검증한 기능에 새 앱이나 화면을 만들지 않는다. 그 사용자는 자기 AI 도구에서 {sk}skill/로 일한다. (handoff)",
-            "NEVER {sk}skill/을 요구사항 분석 없이 그대로 배포하지 않는다. 검증한 지침과 기준을 담은 자료이며, {sk}fidelity.md에 적힌 검증 환경과의 차이는 대상 AI 도구에서 다시 확인한다. (handoff)",
-            "NEVER {sk}mcp-spec.md가 있으면 거기서 비워 둔 접속 대상·인증·권한을 추측으로 채우지 않는다. 개발팀이 정하고, 정할 수 없으면 PM에게 묻는다. (handoff)",
+            "- NEVER AI 도구 형태로 검증한 기능에 새 앱이나 화면을 만들지 않는다. 그 사용자는 자기 AI 도구에서 {sk}skill/로 일한다. (handoff)",
+            "- NEVER {sk}skill/을 요구사항 분석 없이 그대로 배포하지 않는다. 검증한 지침과 기준을 담은 자료이며, {sk}fidelity.md에 적힌 검증 환경과의 차이는 대상 AI 도구에서 다시 확인한다. (handoff)",
+            "- NEVER {sk}mcp-spec.md가 있으면 거기서 비워 둔 접속 대상·인증·권한을 추측으로 채우지 않는다. 개발팀이 정하고, 정할 수 없으면 PM에게 묻는다. (handoff)",
         ],
         "mandated": [
-            "ALWAYS AI 도구 형태로 검증한 기능은 {sk}skill/의 지침·기준과 {sk}mcp-spec.md의 도구(있는 경우)를 요구사항의 근거로 삼는다. mcp-spec.md의 도구를 실제 시스템에 잇는 일은 요구사항이 요청한 외부 연동이다. (handoff)",
-            "ALWAYS {sk}record-rules.md가 있으면 \"(입력에 없음 — 정해야 함)\"인 항목은 설계에 들어가기 전에 PM에게 묻는다. (handoff)",
+            "- ALWAYS AI 도구 형태로 검증한 기능은 {sk}skill/의 지침·기준과 {sk}mcp-spec.md의 도구(있는 경우)를 요구사항의 근거로 삼는다. mcp-spec.md의 도구를 실제 시스템에 잇는 일은 요구사항이 요청한 외부 연동이다. (handoff)",
+            "- ALWAYS {sk}record-rules.md가 있으면 \"(입력에 없음 — 정해야 함)\"인 항목은 설계에 들어가기 전에 PM에게 묻는다. (handoff)",
         ],
     },
     "en": {
         "forbidden": [
-            "NEVER build a new app or screens for a feature validated as an AI tool; its users work in their own AI tool through {sk}skill/. (handoff)",
-            "NEVER ship {sk}skill/ as is without Requirements Analysis. It holds the validated instructions and criteria; check the differences from validation listed in {sk}fidelity.md again in the target AI tool. (handoff)",
-            "NEVER guess the targets, authentication and permissions left blank in {sk}mcp-spec.md, where there is one; the team sets them, and asks the PM when it cannot. (handoff)",
+            "- NEVER build a new app or screens for a feature validated as an AI tool; its users work in their own AI tool through {sk}skill/. (handoff)",
+            "- NEVER ship {sk}skill/ as is without Requirements Analysis. It holds the validated instructions and criteria; check the differences from validation listed in {sk}fidelity.md again in the target AI tool. (handoff)",
+            "- NEVER guess the targets, authentication and permissions left blank in {sk}mcp-spec.md, where there is one; the team sets them, and asks the PM when it cannot. (handoff)",
         ],
         "mandated": [
-            "ALWAYS base the requirements of a feature validated as an AI tool on the instructions and criteria in {sk}skill/ and the tools in {sk}mcp-spec.md (where there is one); connecting those tools to the real system is an integration the requirements ask for. (handoff)",
-            "ALWAYS ask the PM, before any design, about every item marked \"(not in the input — to be decided)\" in {sk}record-rules.md, where there is one. (handoff)",
+            "- ALWAYS base the requirements of a feature validated as an AI tool on the instructions and criteria in {sk}skill/ and the tools in {sk}mcp-spec.md (where there is one); connecting those tools to the real system is an integration the requirements ask for. (handoff)",
+            "- ALWAYS ask the PM, before any design, about every item marked \"(not in the input — to be decided)\" in {sk}record-rules.md, where there is one. (handoff)",
         ],
     },
 }

@@ -1067,16 +1067,19 @@ def test_route_reset_is_refused_while_generating(env, monkeypatch):
 
 def test_the_project_rules_carry_the_package_rules_in_the_rule_shape():
     """The first request is one chat message, while AI-DLC reads every rule file whole at each stage's start — the rules go
-    where every stage reads them. The shape is the seeded project.md's (NEVER/ALWAYS lines under its two headings), which
-    Practices Discovery appends to. Rules about what to build only: technology is the team's document."""
+    where every stage reads them. The shape is the seeded project.md's (`- NEVER`/`- ALWAYS` list items, one per line,
+    under its two headings), which Practices Discovery appends to. Rules about what to build only: technology is the team's
+    document."""
     for language in ("ko", "en"):
         text = package.project_rules(language, "x-handoff")
         assert "{root}" not in text and "./x-handoff/vision.md" in text
         forbidden = text.split("## Forbidden\n")[1].split("## Mandated")[0]
         mandated = text.split("## Mandated\n")[1]
         rules = [l for l in (forbidden + mandated).splitlines() if l.strip()]
-        assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in rules)
-        assert sum(l.startswith("NEVER ") for l in rules) == forbidden.count("NEVER ") == 5
+        assert all(l.startswith(("- NEVER ", "- ALWAYS ")) and l.endswith("(handoff)") for l in rules)
+        assert sum(l.startswith("- NEVER ") for l in rules) == forbidden.count("NEVER ") == 5
+        assert all(l.startswith("- NEVER ") for l in forbidden.splitlines() if l.strip())
+        assert all(l.startswith("- ALWAYS ") for l in mandated.splitlines() if l.strip())
         assert "./x-handoff/technical-environment.md" in mandated
         # The package's own rule checks (technology words) hold for the rules too.
         assert not [f for f in package.lint(text, language=language) if f.kind == "tech"]
@@ -1110,7 +1113,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
         forbidden = rules.split("## Forbidden\n")[1].split("## Mandated")[0]
         mandated = rules.split("## Mandated\n")[1]
         lines = [l for l in (forbidden + mandated).splitlines() if l.strip()]
-        assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in lines)
+        assert all(l.startswith(("- NEVER ", "- ALWAYS ")) and l.endswith("(handoff)") for l in lines)
         assert forbidden.count("NEVER ") == 8 and "./x-handoff/skill/" in forbidden
         assert "./x-handoff/mcp-spec.md" in mandated and "./x-handoff/record-rules.md" in mandated
         assert plain_rules.split("## Mandated\n")[1].strip() in mandated
@@ -1122,7 +1125,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
     # Several prototypes: a folder each, named where the rule lines can see it (each line is copied on its own).
     rules = package.project_rules("ko", "x-handoff", ["a/", "b/"])
     assert "./x-handoff/<폴더>/skill/" in rules
-    assert len([l for l in rules.splitlines() if "`a`, `b`" in l and l.startswith("NEVER ")]) == 1
+    assert len([l for l in rules.splitlines() if "`a`, `b`" in l and l.startswith("- NEVER ")]) == 1
     assert "`a`, `b`" in package.start_prompt("en", "x-handoff", ["a/", "b/"])
     assert "`a/`, `b/`" in package.readme("ko", skill_dirs=["a/", "b/"])
 
