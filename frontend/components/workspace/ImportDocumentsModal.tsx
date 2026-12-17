@@ -14,11 +14,18 @@ import {
 } from "@/lib/api/mcp";
 import { useT } from "@/lib/i18n/provider";
 
-/** The query the workspace page looks for to reopen this modal after the consent screen. */
+/** The query the workspace page looks for to reopen this modal after the consent screen; its value is the kind. */
 export const MCP_IMPORT_QUERY = "mcpImport";
 
-export function ImportDocumentsModal({ projectId, onClose, onImported }: {
+/** The kind a `?mcpImport=` value names. Anything else (an older `=1`) opens Confluence, the earlier default. */
+export function importKindFromQuery(value: string): McpCapability {
+  return value === "jira" ? "jira" : "confluence";
+}
+
+export function ImportDocumentsModal({ projectId, kind, onClose, onImported }: {
   projectId: string;
+  /** What the user chose to import — Jira issues or Confluence pages. Only servers that offer it are listed. */
+  kind: McpCapability;
   onClose: () => void;
   /** Successful imports, to become attachment chips. */
   onImported: (results: McpImportResult[]) => void;
@@ -29,7 +36,6 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
   const [serverId, setServerId] = useState<string>("");
   const [sites, setSites] = useState<McpSite[] | null>(null);
   const [siteId, setSiteId] = useState("");
-  const [kind, setKind] = useState<McpCapability>("confluence");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<McpItem[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -39,7 +45,8 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
   const [summary, setSummary] = useState<string | null>(null);
   const [includeChildren, setIncludeChildren] = useState(false);
 
-  const server: McpServer | undefined = list?.servers.find((s) => s.id === serverId);
+  const servers = list?.servers.filter((s) => s.capabilities.includes(kind)) ?? [];
+  const server: McpServer | undefined = servers.find((s) => s.id === serverId);
 
   useEffect(() => { dialogRef.current?.focus(); }, []);
   useEffect(() => {
@@ -58,9 +65,9 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
   useEffect(() => {
     listMcpServers().then((l) => {
       setList(l);
-      setServerId((cur) => cur || l.servers[0]?.id || "");
+      setServerId((cur) => cur || l.servers.find((s) => s.capabilities.includes(kind))?.id || "");
     }).catch(showError);
-  }, [showError]);
+  }, [kind, showError]);
 
   // Sites, once the user is connected to the chosen server.
   useEffect(() => {
@@ -70,7 +77,6 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
     setNeedsConnect(false);
     if (!server) return;
     if (!server.connected) { setNeedsConnect(true); return; }
-    setKind(server.capabilities[0] ?? "confluence");
     listMcpSites(server.id).then((s) => {
       setSites(s);
       setSiteId(s[0]?.id ?? "");
@@ -83,7 +89,7 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
     setError(null);
     try {
       const url = await connectMcpServer(server.id);
-      rememberMcpReturn(`${window.location.pathname}?${MCP_IMPORT_QUERY}=1`);
+      rememberMcpReturn(`${window.location.pathname}?${MCP_IMPORT_QUERY}=${kind}`);
       window.location.assign(url);
     } catch (err) {
       showError(err);
@@ -138,15 +144,13 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
     }
   }
 
-  const capLabel = (cap: McpCapability) => (cap === "jira" ? t("mcp.capJira") : t("mcp.capConfluence"));
-
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4"
          onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mcp-import-title"
            className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl bg-white p-6 shadow-lg outline-none">
         <div className="flex items-start justify-between gap-4">
-          <h2 id="mcp-import-title" className="text-lg font-bold">{t("mcp.importTitle")}</h2>
+          <h2 id="mcp-import-title" className="text-lg font-bold">{t(kind === "jira" ? "mcp.importTitleJira" : "mcp.importTitleConfluence")}</h2>
           <button type="button" onClick={onClose} aria-label={t("mcp.close")}
                   className="-mr-2 -mt-1 rounded-lg px-2 py-1 text-xl leading-none text-slate-500 hover:bg-slate-100">
             ×
@@ -155,16 +159,16 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
         <p className="mt-1 text-xs text-slate-500">{t("mcp.importHelp")}</p>
 
         {list && !list.available && <p className="mt-4 text-sm text-amber-700">{t("mcp.unavailable")}</p>}
-        {list && list.available && list.servers.length === 0 && (
+        {list && list.available && servers.length === 0 && (
           <p className="mt-4 text-sm text-slate-500">{t("mcp.noServers")}</p>
         )}
 
         {list?.available && server && (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-            {list.servers.length > 1 && (
+            {servers.length > 1 && (
               <select aria-label={t("mcp.formName")} value={serverId} onChange={(e) => setServerId(e.target.value)}
                       className="rounded-lg border border-slate-200 bg-white p-2 text-sm">
-                {list.servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             )}
             {server.connected && server.connected_at && (
@@ -192,25 +196,12 @@ export function ImportDocumentsModal({ projectId, onClose, onImported }: {
 
         {server?.connected && !needsConnect && sites && (
           <form onSubmit={(e) => void search(e)} className="mt-4 space-y-3">
-            <div className="flex flex-wrap gap-2">
-              {sites.length > 1 && (
-                <select aria-label={t("mcp.site")} value={siteId} onChange={(e) => setSiteId(e.target.value)}
-                        className="rounded-lg border border-slate-200 bg-white p-2 text-sm">
-                  {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              )}
-              <div role="tablist" className="flex gap-1">
-                {server.capabilities.map((cap) => (
-                  <button key={cap} type="button" role="tab" aria-selected={kind === cap}
-                          onClick={() => { setKind(cap); setItems(null); setPicked([]); }}
-                          className={kind === cap
-                            ? "rounded-lg bg-violet-600 px-3 py-2 text-xs text-white"
-                            : "rounded-lg border border-slate-200 px-3 py-2 text-xs"}>
-                    {capLabel(cap)}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {sites.length > 1 && (
+              <select aria-label={t("mcp.site")} value={siteId} onChange={(e) => setSiteId(e.target.value)}
+                      className="rounded-lg border border-slate-200 bg-white p-2 text-sm">
+                {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            )}
             <div className="flex gap-2">
               <input value={query} onChange={(e) => setQuery(e.target.value)}
                      placeholder={t("mcp.searchPlaceholder")} aria-label={t("mcp.search")}
