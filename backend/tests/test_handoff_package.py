@@ -2139,3 +2139,29 @@ def test_prototype_values_with_an_empty_team_section_are_flagged():
     assert "[프로토타입 값]으로 표시된 값은 PM에게 묻지 않고" in rules
     prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
     assert 'not as a permission ("may be changed")' in prompt
+
+
+def test_a_question_id_the_table_lacks_is_flagged_in_both_documents_and_rewritten():
+    """The body cited O-09 and O-24, which the table did not have (second AI-DLC review, 3.3)."""
+    ids = package._table_ids(_OPEN, package._labels("ko"))
+    assert ids and "O-99" not in ids
+    known = sorted(ids)[0]
+    doc = _OPEN.replace("발송과 서명 수집이 끝까지 동작한다.", f"발송과 서명 수집이 끝까지 동작한다({known}·O-99).")
+    assert doc != _OPEN
+    assert [t for _, t in _kinds(package.lint(doc), "reference")] == ["O-99"]
+    assert _kinds(package.lint(_OPEN), "reference") == []
+    inc = "# 증분 목록\n\n- 증분 1은 O-98을 기다린다.\n"
+    assert [t for _, t in _kinds(package.lint_increments(inc, vision=_OPEN), "reference")] == ["O-98"]
+
+    # The rewrite gets the line with the table's rows, and takes a line only when the dangling ID is gone.
+    flagged = package._rewritable(doc, package._labels("ko"), ids)
+    (number, found), = [(n, f) for n, f in flagged.items() if any(x.kind == "reference" for x in f)]
+    old = doc.splitlines()[number - 1]
+    rows = [open_rows.Row(id=i, key=i, question="q", who="PM", when="빌드 전", until="—", source="s") for i in sorted(ids)]
+    prompt = package.build_rewrite_prompt(language="ko", doc=doc, flagged=flagged, sources={}, rows=rows)
+    assert f"- {known}: q" in prompt and "reference: an open-question ID" in prompt
+    kept = json.dumps({"lines": [{"line": number, "text": old}]})
+    assert package.apply_rewrites(doc, kept, flagged, ids)[1] == 0
+    fixed = json.dumps({"lines": [{"line": number, "text": old.replace("·O-99", "")}]})
+    out, accepted = package.apply_rewrites(doc, fixed, flagged, ids)
+    assert accepted == 1 and "O-99" not in out

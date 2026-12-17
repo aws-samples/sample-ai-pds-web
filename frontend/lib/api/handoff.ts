@@ -238,7 +238,7 @@ export interface Finding {
 
 /** Server handoff/package.Finding.kind. Also the order of the check list on screen. */
 export const FINDING_KINDS = [
-  "structure", "tech", "vague", "triage", "citation", "dropped", "internal",
+  "structure", "tech", "vague", "triage", "citation", "reference", "dropped", "internal",
 ] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
 

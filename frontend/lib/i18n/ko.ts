@@ -936,6 +936,8 @@ export const ko = {
   "handoff.pkg.findingFix.structure": "AI-DLC 가이드가 쓰임을 정한 섹션이 없습니다. 그 섹션을 읽는 단계(요구사항 분석, 유닛 생성 등)가 읽을 곳이 없습니다. \"다시 생성\"으로 바로잡습니다.",
   "handoff.pkg.findingFix.triage": "열린 결정의 시점이나 원본 위치가 없거나, 원본 위치가 실은 파일이 아니거나, 빌드 중인데 답이 나올 때까지 어떻게 만들지가 없습니다. 분류가 틀리면 묻지 않아도 될 것을 묻거나 물어야 할 것을 놓칩니다. \"다시 생성\"으로 바로잡습니다.",
   "handoff.pkg.findingFix.citation": "근거가 패키지에 들어 있지 않은 파일을 가리킵니다. 개발 쪽은 그 근거를 찾을 수 없습니다. \"다시 생성\"으로 바로잡습니다.",
+  "handoff.pkg.findingKind.reference": "표에 없는 질문 ID",
+  "handoff.pkg.findingFix.reference": "본문이 질문 표에 없는 질문 ID(O-xx)를 가리킵니다. 개발 쪽은 그 질문을 찾을 수 없습니다. \"다시 생성\"으로 바로잡습니다.",
   "handoff.pkg.findingFix.dropped": "직전 판에 있던 PM 결정이 답 없이 이번 열린 결정에서 사라졌습니다. Discovery 원본(문서, 기준 명세, 결정 장부)이 이미 정해 둔 것이면 정상입니다. 원본에 답이 없으면 \"다시 생성\"으로 바로잡습니다.",
   "handoff.pkg.files": "패키지 파일",
   "handoff.pkg.readOnly": "읽기 전용 · 생성물",
@@ -1017,6 +1019,7 @@ export const ko = {
   "handoff.pkg.lint.triage": "열린 질문 분류",
   "handoff.pkg.lint.dropped": "빠진 질문 검사",
   "handoff.pkg.lint.citation": "근거 위치 검사",
+  "handoff.pkg.lint.reference": "질문 ID 검사",
   "handoff.pkg.lint.internal": "내부 표기 검사",
   "handoff.pkg.lint.structure": "필수 섹션 검사",
   // 프로젝트 접근(소유자·열람 멤버) — backend aipds/project_access.py

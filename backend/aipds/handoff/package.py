@@ -666,7 +666,7 @@ rollout, and the same sections are what they read.
     return f"""Write the build specification that AI-DLC (an AI-driven development workflow) takes as its
 main input, from the product-discovery artifacts below. It specifies ONE build — the one the team
 does first — and gives the plan of the builds after it (increments); a second document describes
-those from your plan. AI-DLC runs this document with its composer at minimal depth: a few questions
+those from your plan. AI-DLC runs this document on its classic plan at minimal depth: a few questions
 per stage, so what the document says is taken as decided, and only the questions it marks as
 blocking this build are asked, before any design. The development team will also have
 `discovery-document.md`, the evidence files and `{LEDGER}` (the decision ledger: every question
@@ -1517,6 +1517,7 @@ def lint_increments(doc: str, *, vision: str, language: str = "ko", sources: Seq
         findings += [f.model_copy(update={"file": INCREMENTS}) for f in _lint_words(line, number)]
         findings += [Finding(file=INCREMENTS, line=number, term=path, kind="citation")
                      for path in _unresolved(line, known)]
+    findings += _lint_refs(doc, lab, _table_ids(vision, lab), INCREMENTS)
     return sorted(findings, key=lambda f: f.line)
 
 
@@ -1536,7 +1537,31 @@ def lint(doc: str, *, language: str = "ko", sources: Sequence[str] = (),
                      for path in _unresolved(line, known)]
     findings += _lint_open(doc, lab, known, plan)
     findings += _lint_dropped(doc, language, carried, answered)
+    findings += _lint_refs(doc, lab, _table_ids(doc, lab), VISION)
     return sorted(findings, key=lambda f: f.line)
+
+
+#: An open-question ID in prose ("O-09").
+_ROW_REF = re.compile(r"(?<![A-Za-z0-9-])O-\d{2,3}(?![0-9])")
+
+
+def _table_ids(vision: str, lab: dict) -> set[str]:
+    """The IDs of vision.md's question table."""
+    return {row.id for row in _open_table(vision, lab)[2] if row.id}
+
+
+def _refs(line: str, number: int, ids: set[str], file: str = VISION) -> list[Finding]:
+    """Open-question IDs on one line that the question table does not have."""
+    return [Finding(file=file, line=number, term=ref, kind="reference")
+            for ref in dict.fromkeys(_ROW_REF.findall(line)) if ref not in ids]
+
+
+def _lint_refs(doc: str, lab: dict, ids: set[str], file: str) -> list[Finding]:
+    """Observed (second AI-DLC review, 3.3): the body cited O-09 and O-24, which the table did not have — a row the model
+    numbered and code then dropped (no grounds) or closed, its ID left behind in the prose. The table's own lines are code's."""
+    table = {n for n, _ in _table_lines(doc, lab, "vision")} if file == VISION else set()
+    return [f for number, line in enumerate(doc.splitlines(), start=1)
+            if number not in table and not line.startswith("#") for f in _refs(line, number, ids, file)]
 
 
 #: A citation: a path, and the section heading or ledger row after "·", up to the closing bracket or table cell. The heading
@@ -1590,7 +1615,7 @@ _MAX_REWRITE_LINES = 40
 _LIST_MARK = re.compile(r"^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|\|)?")
 
 
-def _rewritable(doc: str, lab: dict) -> dict[int, list[Finding]]:
+def _rewritable(doc: str, lab: dict, ids: set[str] | None = None) -> dict[int, list[Finding]]:
     """Flagged lines a rewrite can fix, line number → findings. Lines of the open-decision table are left alone: code renders
     them from the record, and a question's wording is the key its answer is kept under."""
     table = {n for n, _ in _table_lines(doc, lab, "vision")}
@@ -1599,6 +1624,8 @@ def _rewritable(doc: str, lab: dict) -> dict[int, list[Finding]]:
         if line.startswith("#") or number in table:
             continue
         found = [f for f in _lint_words(line, number) if f.kind in _REWRITABLE]
+        if ids is not None:
+            found += _refs(line, number, ids)
         if found:
             out[number] = found
     return out
@@ -1618,7 +1645,7 @@ def _passages(term: str, sources: dict[str, str]) -> list[str]:
 
 
 def build_rewrite_prompt(*, language: str, doc: str, flagged: dict[int, list[Finding]],
-                         sources: dict[str, str]) -> str:
+                         sources: dict[str, str], rows: Sequence[open_rows.Row] = ()) -> str:
     """Prompt that rewrites only the flagged lines of vision.md. The reply is one JSON object."""
     lang_name = "Korean" if language == "ko" else "English"
     lines = doc.splitlines()
@@ -1630,6 +1657,7 @@ def build_rewrite_prompt(*, language: str, doc: str, flagged: dict[int, list[Fin
     meanings = "\n".join(
         f"- {term}:\n" + "\n".join(f"  - {p}" for p in _passages(term, sources))
         for term in terms) or "(none)"
+    table = "\n".join(f"- {r.id}: {r.question}" for r in rows) or "(none)"
     return f"""Some lines of a vision document, written in {lang_name} for a development team, broke
 its writing rules. Rewrite only those lines so that they keep saying the same thing without
 the flagged words.
@@ -1648,6 +1676,8 @@ the flagged words.
   already there. Never invent a number.
 - tech: a language, framework, database, cloud service, vendor or model name. Say what it is
   for in business words. An existing system the users work in keeps its name.
+- reference: an open-question ID the question table does not have. Point at the row below that
+  asks the same thing, or, where none does, drop the ID and keep the rest of the line.
 
 ## Rules
 
@@ -1665,6 +1695,10 @@ the flagged words.
 
 {meanings}
 
+## The question table's rows
+
+{table}
+
 ## Output format
 
 Only one JSON object, no code fence, no prose:
@@ -1679,7 +1713,8 @@ def _shape(line: str) -> tuple[str, int, list[str]]:
     return mark, cells, [b for b in _BRACKETED.findall(line) if _CITED_PATH.search(b)]
 
 
-def apply_rewrites(doc: str, text: str, flagged: dict[int, list[Finding]]) -> tuple[str, int]:
+def apply_rewrites(doc: str, text: str, flagged: dict[int, list[Finding]],
+                   ids: set[str] | None = None) -> tuple[str, int]:
     """Model reply → the document with the accepted lines replaced, and how many were. ValueError if the reply is not JSON.
     A line is taken only if it was flagged, keeps its shape and citations, and leaves fewer findings than before."""
     start, end = text.find("{"), text.rfind("}")
@@ -1702,6 +1737,8 @@ def apply_rewrites(doc: str, text: str, flagged: dict[int, list[Finding]]) -> tu
             continue
         old = lines[number - 1]
         left = [f for f in _lint_words(new, number) if f.kind in _REWRITABLE]
+        if ids is not None:
+            left += _refs(new, number, ids)
         if _shape(new) != _shape(old) or len(left) >= len(flagged[number]):
             continue
         lines[number - 1] = new
@@ -1710,15 +1747,17 @@ def apply_rewrites(doc: str, text: str, flagged: dict[int, list[Finding]]) -> tu
 
 
 async def _rewrite_flagged(call: Caller, progress: "_Progress", *, language: str, doc: str,
-                           sources: dict[str, str]) -> str:
-    """vision.md with its flagged lines rewritten. On any failure the document stays as written — the checks still surface the lines."""
-    flagged = _rewritable(doc, _labels(language))
+                           sources: dict[str, str], rows: Sequence[open_rows.Row] | None = None) -> str:
+    """vision.md with its flagged lines rewritten. On any failure the document stays as written — the checks still surface the lines.
+    `rows`: the question table code resolved (it goes in after this) — a line citing an ID it lacks is rewritten too."""
+    ids = None if rows is None else {r.id for r in rows}
+    flagged = _rewritable(doc, _labels(language), ids)
     if not flagged or len(flagged) > _MAX_REWRITE_LINES:
         return doc
-    prompt = build_rewrite_prompt(language=language, doc=doc, flagged=flagged, sources=sources)
+    prompt = build_rewrite_prompt(language=language, doc=doc, flagged=flagged, sources=sources, rows=rows or ())
     try:
         text = await asyncio.wait_for(call(prompt, progress.update), timeout=CALL_TIMEOUT_S)
-        rewritten, accepted = apply_rewrites(doc, text, flagged)
+        rewritten, accepted = apply_rewrites(doc, text, flagged, ids)
     except Exception:
         _log.exception("handoff vision rewrite failed — keeping the lines as written")
         return doc
@@ -1733,7 +1772,7 @@ _README = {
 
 Discovery에서 정한 "무엇을, 누구를 위해, 왜 만드는가"를 이번 빌드 명세와 그다음 증분으로 옮겼습니다.
 AI-DLC를 쓴다면 `start-prompt.md`에서 쓰는 버전(v2 또는 v1)의 요청을 그대로 붙여 넣으면 됩니다. v2 요청은
-구성 도우미가 이 패키지가 이미 답한 단계를 빼고 질문을 줄여 진행하도록 단계를 제안하고, v1 요청은 요구사항
+이 패키지가 이미 답한 아이디어 단계를 건너뛰는 classic 계획으로 단계마다 질문을 줄여 진행하고, v1 요청은 요구사항
 분석부터 시작합니다(`start-prompt.md`에 이유와 단계를 고치는 방법이 있습니다). 다른 코딩 어시스턴트나 개발
 하네스에도 `vision.md`부터 읽히면 됩니다.
 
@@ -1780,8 +1819,8 @@ AI-DLC를 쓴다면 `start-prompt.md`에서 쓰는 버전(v2 또는 v1)의 요�
     "en": """# Development handoff package
 
 What Discovery decided to build, for whom and why, as a spec of the first build and the increments after it. With AI-DLC,
-paste the request in `start-prompt.md` for the version you use (v2 or v1) as it is. The v2 request has the
-composer propose a plan without the stages this package already answers and with few questions per stage; the
+paste the request in `start-prompt.md` for the version you use (v2 or v1) as it is. The v2 request starts the
+classic plan, which skips the Ideation stages this package already answers, with few questions per stage; the
 v1 request starts at Requirements Analysis (`start-prompt.md` says why, and how to change the stages). Any other
 coding assistant or harness can start from `vision.md`.
 
@@ -2740,7 +2779,7 @@ async def run(s3: S3StoreLike, *, read: Reader, paths: Sequence[str], readiness:
                                                         if a.release_only})
                 # Before the table goes in: its rows are code's, and the line numbers stay those of the model's body.
                 written_body = await _rewrite_flagged(call, progress, language=language,
-                                                      doc=clean_output(body), sources=material)
+                                                      doc=clean_output(body), sources=material, rows=table.rows)
                 document = open_rows.insert(written_body, open_rows.render(table, lab))
                 document = open_rows.insert_section(document, lab["spec"]["team_values"],
                                                     open_rows.render_team(table, lab), after=lab["spec"]["questions"])
