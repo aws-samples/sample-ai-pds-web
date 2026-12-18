@@ -2180,3 +2180,12 @@ def test_the_product_form_says_both_when_this_build_runs_apart_from_the_existing
     """The PM chose "new" for a feature of an existing flow whose first build runs on its own (second AI-DLC review, 3.5)."""
     prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
     assert "this build runs on its own" in prompt and "as a point for the PM to confirm" in prompt
+
+
+
+def test_done_criteria_are_checkable_in_this_build_as_scoped():
+    """An access criterion in a build that ran on its own, with account sign-in left to the last increment, left the team to
+    invent an authentication (second AI-DLC review, 3.6)."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "Each criterion is checkable in this build as scoped." in prompt
+    assert "or move the criterion to that increment" in prompt

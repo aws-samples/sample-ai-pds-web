@@ -807,6 +807,12 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
    an answer set and a pass mark, and one experts make needs a pass mark — where the material has
    none, that is a question. For a measuring build: the measurements were taken and the result
    table leaves a place for the PM's judgment that the next build starts from.
+   Each criterion is checkable in this build as scoped. Where one needs what a later increment
+   brings (sign-in through the existing platform's accounts, the real data, a connected system),
+   say how this build checks it instead (two test roles standing in for the accounts, the data the
+   PM said this build uses meanwhile) — or move the criterion to that increment. Never leave the
+   team to invent the means: observed, an access criterion in a build that ran on its own, with
+   account sign-in left to the last increment.
 ## {h["not_now"]}
    Bullets: each item, and where it goes — "{b["increment"]}: <name>", {b["next_release"]}, or out of scope.
 ## {h["risks"]}
