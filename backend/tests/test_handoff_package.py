@@ -2173,3 +2173,10 @@ def test_a_question_sentence_does_not_name_the_build_it_blocks():
     "this build" then contradicted its own "blocks" cell (second AI-DLC review, 3.4)."""
     prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
     assert "Do not say in the sentence which build it blocks" in prompt
+
+
+
+def test_the_product_form_says_both_when_this_build_runs_apart_from_the_existing_flow():
+    """The PM chose "new" for a feature of an existing flow whose first build runs on its own (second AI-DLC review, 3.5)."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "this build runs on its own" in prompt and "as a point for the PM to confirm" in prompt

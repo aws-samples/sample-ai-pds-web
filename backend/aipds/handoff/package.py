@@ -756,7 +756,11 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
    - Build kind: first build, increment 0 (technical check), or a first build that is also a
      technical check — one line why.
    - Product form: whether this is software to build. If it is not (an operating model, a tool for
-     settling a classification), say so and that AI-DLC is not the next step.
+     settling a classification), say so and that AI-DLC is not the next step. Where the product goes
+     inside an existing service but this build runs on its own, say both ("the product is a
+     feature of the existing flow; this build runs on its own"). Where the material and the PM's
+     product context in the readiness facts disagree on whether it goes inside an existing service,
+     say so as a point for the PM to confirm.
    - Solution: which prototype this build is from, where there are several; if the material has
      not chosen, say the handoff waits for the PM's choice.
    - Validation: none, insufficient, negative or passed, with the numbers the material gives.

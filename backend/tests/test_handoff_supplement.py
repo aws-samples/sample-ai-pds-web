@@ -296,7 +296,7 @@ def test_the_product_context_is_kept_with_its_time_and_goes_into_the_ledger():
     assert again.context.updated_at == "2026-12-17T00:00:00Z"
     assert supplement.apply(first, supplement.SupplementUpdate(), now="x").context is None
     rows = ledger._handoff_rows(first, ledger.labels("ko"))
-    assert ("제품 맥락", "기존 서비스·업무 흐름 안의 기능", "2026-12-17T00:00:00Z") in rows
+    assert ("제품 맥락", "기존 서비스·업무 흐름 안에 들어가는 기능", "2026-12-17T00:00:00Z") in rows
 
 
 def test_needed_only_before_release_is_kept_on_its_own_and_reaches_the_ledger():

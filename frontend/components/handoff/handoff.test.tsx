@@ -193,9 +193,9 @@ describe("SupplementForm", () => {
     const onSave = vi.fn();
     render(<SupplementForm view={VIEW} busy={false} message={null}
                            onSave={onSave} onSaveAndGenerate={() => {}} onBack={() => {}} />);
-    const group = screen.getByRole("radiogroup", { name: "제품 맥락" });
+    const group = screen.getByRole("radiogroup", { name: "제품 맥락 — 완성된 제품이 들어갈 곳" });
     expect(within(group).getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked)).toBe(true);
-    await userEvent.click(within(group).getByLabelText("기존 서비스·업무 흐름 안의 기능"));
+    await userEvent.click(within(group).getByLabelText("기존 서비스·업무 흐름 안에 들어가는 기능"));
     await userEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(onSave.mock.calls[0][0].context).toBe("existing");
   });
