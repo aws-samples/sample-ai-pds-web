@@ -754,7 +754,9 @@ A title line ("# <product> — <name of this build> {lab["spec_word"]}"), then e
 ## {h["handoff"]}
    Bullets, each a fact with its source:
    - Build kind: first build, increment 0 (technical check), or a first build that is also a
-     technical check — one line why.
+     technical check — one line why. For a technical check, say what it measures; where the
+     material's largest uncertainty (what the core value depends on) is not among it but left to
+     an increment, say so in one more line, naming that increment — the PM decides with it in view.
    - Product form: whether this is software to build. If it is not (an operating model, a tool for
      settling a classification), say so and that AI-DLC is not the next step. Where the product goes
      inside an existing service but this build runs on its own, say both ("the product is a

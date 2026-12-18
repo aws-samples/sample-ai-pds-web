@@ -2189,3 +2189,11 @@ def test_done_criteria_are_checkable_in_this_build_as_scoped():
     prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
     assert "Each criterion is checkable in this build as scoped." in prompt
     assert "or move the criterion to that increment" in prompt
+
+
+
+def test_a_technical_check_says_when_it_leaves_the_largest_uncertainty_to_an_increment():
+    """The check measured time and cost while accuracy on the real taxonomy, what the value depends on, went to an increment
+    (second AI-DLC review, section 4). The PM's to decide; the package says it."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "the material's largest uncertainty" in prompt and "naming that increment" in prompt
