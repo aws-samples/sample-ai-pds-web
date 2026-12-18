@@ -2165,3 +2165,11 @@ def test_a_question_id_the_table_lacks_is_flagged_in_both_documents_and_rewritte
     fixed = json.dumps({"lines": [{"line": number, "text": old.replace("·O-99", "")}]})
     out, accepted = package.apply_rewrites(doc, fixed, flagged, ids)
     assert accepted == 1 and "O-99" not in out
+
+
+
+def test_a_question_sentence_does_not_name_the_build_it_blocks():
+    """The sentence is the key its answer is kept under, so it stays as written after the PM moves the row; one that said
+    "this build" then contradicted its own "blocks" cell (second AI-DLC review, 3.4)."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "Do not say in the sentence which build it blocks" in prompt

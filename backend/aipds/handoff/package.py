@@ -832,7 +832,11 @@ Candidates — the places where the material itself says something is still open
 
 Every candidate goes into exactly one of "questions" (with its "from") or "closed".
 - A question from a candidate: one or two sentences in {lang_name} that ask for the decision and
-  name in words the feature or rule it blocks — do not restate what the candidate says. Ask only
+  name in words the feature or rule it blocks — do not restate what the candidate says. Do not
+  say in the sentence which build it blocks ("this build", "the release" and their {lang_name}
+  equivalents): the "blocks" cell says it, the PM may move it later, and the sentence is kept as
+  written from then on — observed, a sentence saying "this build's results depend on it" on a row
+  the PM had moved to the release. Ask only
   what is still open. Where a candidate gives a wording or who is checking it, keep it exactly.
 - A question that bundles several decisions becomes one question per decision; where part of it is
   answered, ask only the rest.
