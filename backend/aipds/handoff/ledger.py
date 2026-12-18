@@ -45,8 +45,11 @@ _TEXT = {
         "handoff": "인계 시 보완(PM)", "handoff_title": "## 인계 시 보완(PM)",
         "handoff_columns": ("질문", "답", "답한 시각"),
         "unknown": "모름 (열린 결정으로 넘김)", "checking": "확인 중",
-        "gate": "인계 판단", "review": "증분 계획 확인",
-        "gates": {"proceed": "개발 착수", "anyway": "그래도 인계", "hold": "인계 보류(잠금)"},
+        "gate": "인계 판단", "review": "증분 계획 확인", "context": "제품 맥락",
+        "contexts": {"new": "따로 서는 새 서비스·제품", "existing": "기존 서비스·업무 흐름 안에 들어가는 기능"},
+        "gates": {"proceed": "개발 착수", "anyway": "그래도 인계", "check_first": "확인 빌드부터",
+                  "hold": "인계 보류(잠금)"},
+        "release_only": "출시 전까지만 필요 (PM이 이번 빌드의 선행 조건에서 뺌)", "meanwhile": "이번 빌드는 그동안",
         "review_confirmed": "PM 확정", "review_open": "확정 전",
         "forms_title": "## 프로토타입 형태 (PM)",
         "variant_adopted": "채택", "variant_compared": "비교, 채택 안 함",
@@ -63,8 +66,10 @@ _TEXT = {
             "problem.evidence": "문제가 실제로 있다는 근거", "problem.why_now": "지금 풀어야 하는 이유",
             "goals.success": "성공의 기준", "non_goals.list": "만들지 않을 것",
             "constraints.rules": "지켜야 할 규정·사내 규칙·연동 시스템",
+            "constraints.nfr": "비기능 요구(열람·변경 권한, 기록 보관 기간, 동시 사용, 밖으로 보내는 데이터의 조건)",
             "assumptions.must_be_true": "성공하려면 사실이어야 하는 것",
             "assumptions.failure_reasons": "실패할 가능성이 가장 큰 이유",
+            "context.must_not_change": "기존 서비스에서 이번 빌드가 바꾸면 안 되는 흐름·화면·기록·연동",
         },
     },
     "en": {
@@ -79,8 +84,12 @@ _TEXT = {
         "handoff": "Added at handoff (PM)", "handoff_title": "## Added at handoff (PM)",
         "handoff_columns": ("Question", "Answer", "Answered at"),
         "unknown": "Unknown (moved to open decisions)", "checking": "Being checked with",
-        "gate": "Handoff judgment", "review": "Increment plan review",
-        "gates": {"proceed": "Start development", "anyway": "Hand off anyway", "hold": "Hold (locked)"},
+        "gate": "Handoff judgment", "review": "Increment plan review", "context": "Product context",
+        "contexts": {"new": "A new service or product of its own", "existing": "A feature that goes inside a service or workflow already in use"},
+        "gates": {"proceed": "Start development", "anyway": "Hand off anyway", "check_first": "Technical check first",
+                  "hold": "Hold (locked)"},
+        "release_only": "Needed only before release (the PM took it off this build's prerequisites)",
+        "meanwhile": "this build meanwhile uses",
         "review_confirmed": "PM confirmed", "review_open": "Not confirmed",
         "forms_title": "## Prototype form (PM)",
         "variant_adopted": "adopted", "variant_compared": "compared, not adopted",
@@ -99,8 +108,11 @@ _TEXT = {
             "problem.why_now": "Why it must be solved now",
             "goals.success": "What counts as success", "non_goals.list": "What will not be built",
             "constraints.rules": "Regulations, internal rules and systems to work with",
+            "constraints.nfr": ("Non-functional needs (who may see or change what, how long records are kept, how many "
+                                "use it at once, conditions on data sent outside)"),
             "assumptions.must_be_true": "What must be true to succeed",
             "assumptions.failure_reasons": "The most likely reasons it would fail",
+            "context.must_not_change": "The flows, screens, records and connections of the existing service this build must not change",
         },
     },
 }
@@ -270,12 +282,19 @@ def _handoff_rows(record: supplement_mod.Supplement, lab: dict) -> list[tuple[st
             text = lab["unknown"]
         elif a.text:
             text = a.text
-        else:
+        elif a.pending_with:
             text = f"{lab['checking']}: {a.pending_with}"
+        else:
+            text = ""
+        if a.release_only:
+            moved = lab["release_only"] + (f" — {lab['meanwhile']}: {a.meanwhile}" if a.meanwhile else "")
+            text = f"{text} — {moved}" if text else moved
         rows.append((a.question, text, a.updated_at))
     if record.gate is not None:
         text = lab["gates"][record.gate.decision] + (f" — {record.gate.reason}" if record.gate.reason else "")
         rows.append((lab["gate"], text, record.gate.updated_at))
+    if record.context is not None:
+        rows.append((lab["context"], lab["contexts"][record.context.kind], record.context.updated_at))
     if record.review is not None:
         text = (lab["review_confirmed"] if record.review.confirmed else lab["review_open"]) + (
             f" — {record.review.note}" if record.review.note else "")

@@ -20,6 +20,19 @@ from fakes.fake_runner import FakeRunner
 from fakes.in_memory_s3 import FakeS3Store
 from test_handoff_readiness import A1, B, D, QUESTIONS
 
+
+@pytest.fixture(autouse=True)
+def _no_always_asked(monkeypatch):
+    """The tests here are about other things; the question asked whatever the material holds (supplement.ALWAYS_ASKED) is
+    checked on its own, with `always_asked`."""
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset())
+
+
+@pytest.fixture
+def always_asked(monkeypatch):
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset({"constraints.nfr"}))
+
+
 STRATEGY = D + "product-strategy/strategy-questions.md"
 
 
@@ -177,7 +190,7 @@ def test_apply_keeps_open_answers_and_their_time():
         key: supplement.OpenAnswerIn(question="보존  기간", text=" 5년 ")}), now="t1")
     assert first.open_answers[key].model_dump() == {
         "text": "5년", "unknown": False, "updated_at": "t1", "question": "보존 기간",
-        "pending_with": ""}
+        "pending_with": "", "release_only": False, "meanwhile": ""}
     again = supplement.apply(first, supplement.SupplementUpdate(open_answers={
         key: supplement.OpenAnswerIn(question="보존 기간", text="5년")}), now="t2")
     assert again.open_answers[key].updated_at == "t1"
@@ -271,3 +284,45 @@ def test_an_empty_review_is_no_review():
     record = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(
         review=supplement.ReviewIn(confirmed=False, note=" ")))
     assert record.review is None
+
+
+def test_the_product_context_is_kept_with_its_time_and_goes_into_the_ledger():
+    from aipds.handoff import ledger
+    first = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(context="existing"), now="2026-12-17T00:00:00Z")
+    assert first.context == supplement.Context(kind="existing", updated_at="2026-12-17T00:00:00Z")
+    assert supplement.is_existing(first)
+    # Saving the same choice again keeps when it was made; clearing it removes it.
+    again = supplement.apply(first, supplement.SupplementUpdate(context="existing"), now="2026-12-18T00:00:00Z")
+    assert again.context.updated_at == "2026-12-17T00:00:00Z"
+    assert supplement.apply(first, supplement.SupplementUpdate(), now="x").context is None
+    rows = ledger._handoff_rows(first, ledger.labels("ko"))
+    assert ("제품 맥락", "기존 서비스·업무 흐름 안에 들어가는 기능", "2026-12-17T00:00:00Z") in rows
+
+
+def test_needed_only_before_release_is_kept_on_its_own_and_reaches_the_ledger():
+    from aipds.handoff import ledger
+    key = supplement.open_key("사진 외부 전송 검토")
+    # Moving it needs what this build uses meanwhile: otherwise nothing says what the build runs on.
+    with pytest.raises(supplement.InvalidSupplement):
+        supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(open_answers={
+            key: supplement.OpenAnswerIn(question="사진 외부 전송 검토", release_only=True, meanwhile="  ")}), now="t1")
+    rec = supplement.apply(supplement.Supplement(), supplement.SupplementUpdate(open_answers={
+        key: supplement.OpenAnswerIn(question="사진 외부 전송 검토", release_only=True,
+                                     meanwhile=" 내부 시험 사진만 쓴다 ")}), now="t1")
+    assert rec.open_answers[key].release_only and rec.open_answers[key].updated_at == "t1"
+    assert rec.open_answers[key].meanwhile == "내부 시험 사진만 쓴다"
+    lab = ledger.labels("ko")
+    rows = ledger._handoff_rows(rec, lab)
+    assert ("사진 외부 전송 검토", f"{lab['release_only']} — {lab['meanwhile']}: 내부 시험 사진만 쓴다", "t1") in rows
+    # Taking it back is a change of its own.
+    back = supplement.apply(rec, supplement.SupplementUpdate(open_answers={
+        key: supplement.OpenAnswerIn(question="사진 외부 전송 검토", pending_with="법무팀")}), now="t2")
+    assert not back.open_answers[key].release_only and back.open_answers[key].updated_at == "t2"
+
+
+
+def test_the_non_functional_needs_are_asked_whatever_the_material_holds(always_asked):
+    """A covered constraints section rarely says who may see what, how long records are kept, how many use it at once or
+    what may be sent outside — so it is asked even when every section is sourced."""
+    v = supplement.view(assess(A1, {}), supplement.Supplement())
+    assert [q.id for q in v.questions] == ["constraints.nfr"] and v.superseded == []

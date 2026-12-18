@@ -3,10 +3,25 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from aipds.handoff import open_rows, supplement
 from aipds.handoff.package import _labels
 from aipds.handoff.readiness import assess
 from test_handoff_readiness import A1, D
+
+
+@pytest.fixture(autouse=True)
+def _no_always_asked(monkeypatch):
+    """The tests here are about other things; the question asked whatever the material holds (supplement.ALWAYS_ASKED) is
+    checked on its own, with `always_asked`."""
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset())
+
+
+@pytest.fixture
+def always_asked(monkeypatch):
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset({"constraints.nfr"}))
+
 
 LAB = _labels("ko")
 SPEC = D + "prototype/prototype-spec.md"
@@ -197,3 +212,80 @@ def test_the_record_round_trips():
                                                   until="—", source="s")],
                               closed=[open_rows.Closed(key="c", question="q2", reason="answered")])
     assert open_rows.Record.model_validate_json(json.dumps(json.loads(record.model_dump_json()))) == record
+
+
+# ---- values the development team sets ----
+
+def test_a_builder_value_closed_for_the_team_leaves_the_table_and_keeps_its_source():
+    """A spec lists the builder's own values under its open questions. Closing them as decided put them under Do Not Use, and
+    AI-DLC's Functional Design asked for them again; "team" keeps them as the team's to set."""
+    reply = {"closed": [{"from": "C1", "reason": "team"},
+                        {"from": "C3", "reason": "team"}]}   # the PM declared it open: never the team's
+    table = open_rows.resolve(reply, _candidates(), [], MATERIAL, LEDGER, LAB)
+    team = [c for c in table.closed if c.reason == "team"]
+    assert [(c.question, c.source) for c in team] == [
+        ("정확도 산정 방식: 보고된 값의 집계 규칙이 기록에 없습니다.", _candidates()[0].source)]
+    assert [r.question for r in table.rows] == ["gen 2·4 표기: 빌드 기록에 gen 2·4 제목이 없습니다.", "새 질문"]
+
+
+def test_the_team_section_is_code_rendered_and_replaces_what_the_model_wrote():
+    record = open_rows.Record(closed=[
+        open_rows.Closed(key="k1", question="제목 길이: 40자 | 상한 60자", reason="team", source="prototype/spec-as-built.md · 미결 질문"),
+        open_rows.Closed(key="k2", question="다른 것", reason="decided", by="decisions.md")])
+    body = open_rows.render_team(record, LAB)
+    assert body.startswith(LAB["team_intro"])
+    assert "| 제목 길이: 40자 \\| 상한 60자 | prototype/spec-as-built.md · 미결 질문 |" in body
+    assert "다른 것" not in body
+    assert open_rows.render_team(open_rows.Record(), LAB) == LAB["team_none"]
+
+    title, after = LAB["spec"]["team_values"], LAB["spec"]["questions"]
+    doc = "# 제목\n\n## 질문\n\n| 표 |\n\n## 개발팀이 정할 값\n모델이 쓴 것\n\n## 쓰지 말 것\n- 없음.\n"
+    out = open_rows.insert_section(doc, title, body, after=after)
+    assert "모델이 쓴 것" not in out and out.count("## 개발팀이 정할 값") == 1
+    assert out.index("## 개발팀이 정할 값") < out.index("## 쓰지 말 것")
+    # Without the heading it goes right after the question section.
+    out = open_rows.insert_section(doc.replace("## 개발팀이 정할 값\n모델이 쓴 것\n\n", ""), title, body, after=after)
+    assert out.index("## 질문") < out.index("## 개발팀이 정할 값") < out.index("## 쓰지 말 것")
+    assert "| 표 |" in out
+
+
+
+def test_unanswered_non_functional_needs_become_a_candidate(always_asked):
+    words = {"constraints.nfr": "비기능 요구"}
+    candidates, _ = open_rows.collect(assess(A1, {}), supplement.Supplement(), {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
+    assert [(c.key, c.kind, c.text, c.source) for c in candidates if c.kind == "topic"] == [
+        ("topic:constraints.nfr", "topic", "비기능 요구", LAB["missing"])]
+    known = supplement.Supplement(answers={"constraints.nfr": supplement.Answer(text="운영팀만 보고 1년 보관", updated_at="t")})
+    candidates, _ = open_rows.collect(assess(A1, {}), known, {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
+    assert not [c for c in candidates if c.kind == "topic"]
+    # "Don't know" stays a question, sourced from the handoff answer.
+    unknown = supplement.Supplement(answers={"constraints.nfr": supplement.Answer(text="", unknown=True, updated_at="t")})
+    candidates, _ = open_rows.collect(assess(A1, {}), unknown, {SPEC: _SPEC_TEXT}, None, LAB, words, HANDOFF)
+    assert [c.source for c in candidates if c.kind == "topic"] == [HANDOFF]
+
+
+
+def test_a_fact_the_pm_moved_to_before_release_carries_what_this_build_uses_meanwhile():
+    """The PM's call stands over the model's classification, and what this build runs on meanwhile is the PM's words."""
+    question = "실제 카테고리 체계는 언제 받나?"
+    candidate = open_rows.Candidate(key="handoff:t", kind="handoff", text=question, question=question, source=HANDOFF)
+    reply = {"questions": [{"id": "O-01", "from": "C1", "question": question, "blocks": "이번 빌드", "how": "데이터 수령",
+                            "until": "없음", "impact": "재설계"}]}
+    moved = {supplement.open_key(question): "모의 체계를 설정으로 두고 쓴다"}
+    row = open_rows.resolve(reply, [candidate], [], MATERIAL, LEDGER, LAB, release_only=moved).rows[0]
+    assert (row.blocks, row.until, row.when) == ("출시", "PM: 모의 체계를 설정으로 두고 쓴다", "빌드 중")
+    # A PM decision is answered, not moved.
+    reply["questions"][0]["how"] = "PM 결정"
+    row = open_rows.resolve(reply, [candidate], [], MATERIAL, LEDGER, LAB, release_only=moved).rows[0]
+    assert row.blocks == "이번 빌드"
+
+
+def test_the_builder_decisions_spec_as_built_lists_under_its_open_questions_become_candidates():
+    """spec-as-built.md writes them under "## 미결 질문", in subsections — a heading the collector did not know, so none of
+    them became a candidate and Values the Team Sets came out empty."""
+    text = ("# Spec as Built\n\n## 미결 질문\n\n### 빌더 결정 (명세에 없던 값 — 요구사항 아님)\n\n"
+            "1. 제목 길이: 지시 40자, 입력 상한 60자\n2. 피드백 메모: 최대 200자\n2-1. 메모 대상: 하나만\n\n"
+            "### 빌더의 동작 판단\n\n3. 다시 생성할 때 사진을 다시 보내지 않는다\n\n## 다음 절\n- 아님\n")
+    assert [item for _, item in open_rows.spec_items(text)] == [
+        "제목 길이: 지시 40자, 입력 상한 60자", "피드백 메모: 최대 200자", "메모 대상: 하나만",
+        "다시 생성할 때 사진을 다시 보내지 않는다"]

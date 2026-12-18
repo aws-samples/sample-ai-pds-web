@@ -20,6 +20,19 @@ from fakes.fake_runner import FakeRunner
 from fakes.in_memory_s3 import FakeS3Store
 from test_handoff_readiness import A1, B, D, QUESTIONS
 
+
+@pytest.fixture(autouse=True)
+def _no_always_asked(monkeypatch):
+    """The tests here are about other things; the question asked whatever the material holds (supplement.ALWAYS_ASKED) is
+    checked on its own, with `always_asked`."""
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset())
+
+
+@pytest.fixture
+def always_asked(monkeypatch):
+    monkeypatch.setattr(supplement, "ALWAYS_ASKED", frozenset({"constraints.nfr"}))
+
+
 def _vision(open_table: str) -> str:
     """A vision.md — the spec of this build — with every section build_prompt asks for. Only the question table is
     swapped in. Other sections have tables too — the questions are only the table under the question heading."""
@@ -55,6 +68,9 @@ def _vision(open_table: str) -> str:
 {open_table}
 ## 쓰지 말 것
 - 없음. [discovery-document.md · Launch Plan]
+
+## 개발팀이 정할 값
+없음.
 
 ## 먼저 완성할 흐름
 1. 발송 → 서명. [discovery-document.md · Launch Plan]
@@ -162,6 +178,11 @@ def _run(coro):
 
 
 async def _generate(s3, files, call, *, resume=False, paths=B, fresh=False):
+    """Runs the generation as the route does once the PM has judged the handoff (a record with no judgment gets "proceed")."""
+    record = await supplement.load(s3)
+    if record.gate is None:
+        record.gate = supplement.Gate(decision="proceed", updated_at="2026-12-01T00:00:00Z")
+        await supplement.save(s3, record)
     state = assess(paths, {})
     started = await package.start(s3, state, resume=resume)
     return await package.run(s3, read=_workspace_reader(files), paths=paths, readiness=state,
@@ -455,7 +476,9 @@ async def _interrupted_after_open_async(s3, files):
     await s3.put(package.PACKAGE_PREFIX + package.VISION, _OPEN)
     await s3.put(package.PACKAGE_PREFIX + package.INCREMENTS, _INC)
     sources = await package.read_sources(_workspace_reader(files), package.select_sources(B))
-    record = await supplement.load(s3)
+    # Interrupted after the PM judged the handoff (the route builds nothing before that).
+    record = supplement.Supplement(gate=supplement.Gate(decision="proceed", updated_at="2026-12-01T00:00:00Z"))
+    await supplement.save(s3, record)
     await s3.put(package.MANIFEST_KEY, started.model_copy(update={
         "steps": steps, "sources": {p: package.digest(t) for p, t in sources.items()},
         "supplement": package.digest(record.model_dump_json())}).model_dump_json())
@@ -840,13 +863,21 @@ def env(monkeypatch, tmp_path):
         yield client, s3, writer
 
 
-def _seed(client, pid, files):
+def _seed(client, pid, files, *, judged=True):
+    """A project with these files. The package is built only after the PM's handoff judgment (routes/handoff), so a seeded
+    project has one unless `judged` is False."""
     assert client.post("/projects", json={"project_id": pid}).status_code == 200
     ws = registry.get(pid)
 
     async def seed():
         for path, content in files.items():
             await ws.runner.write_file(path, content)
+        if judged:
+            s3 = app_module.s3_store_factory(pid)
+            record = await supplement.load(s3)
+            if record.gate is None:
+                record.gate = supplement.Gate(decision="proceed", updated_at="2026-12-01T00:00:00Z")
+                await supplement.save(s3, record)
     client.portal.call(seed)
 
 
@@ -1048,10 +1079,14 @@ def test_route_reset_wipes_the_package_the_old_prd_and_the_answers_but_not_disco
     ws = registry.get("pkg-reset")
     assert client.portal.call(ws.runner.read_file, B[0]) == files[B[0]]
 
+    # The judgment went with the answers: the package is not built again until the PM judges the handoff.
+    assert client.post("/projects/pkg-reset/handoff/package").json()["detail"] == "judgment_needed"
+    assert client.put("/projects/pkg-reset/handoff/supplement",
+                      json={"open_answers": {}, "gate": {"decision": "proceed"}}).status_code == 200
     # The next generation has no previous version to carry over.
     calls: list = []
     env[2]["call"] = _writer(calls)
-    client.post("/projects/pkg-reset/handoff/package")
+    assert client.post("/projects/pkg-reset/handoff/package").status_code == 202
     _wait_settled(client, "pkg-reset")
     assert "open decisions in the previous version" not in _facts(dict(calls)["vision"])
 
@@ -1067,16 +1102,19 @@ def test_route_reset_is_refused_while_generating(env, monkeypatch):
 
 def test_the_project_rules_carry_the_package_rules_in_the_rule_shape():
     """The first request is one chat message, while AI-DLC reads every rule file whole at each stage's start — the rules go
-    where every stage reads them. The shape is the seeded project.md's (NEVER/ALWAYS lines under its two headings), which
-    Practices Discovery appends to. Rules about what to build only: technology is the team's document."""
+    where every stage reads them. The shape is the seeded project.md's (`- NEVER`/`- ALWAYS` list items, one per line,
+    under its two headings), which Practices Discovery appends to. Rules about what to build only: technology is the team's
+    document."""
     for language in ("ko", "en"):
         text = package.project_rules(language, "x-handoff")
         assert "{root}" not in text and "./x-handoff/vision.md" in text
         forbidden = text.split("## Forbidden\n")[1].split("## Mandated")[0]
         mandated = text.split("## Mandated\n")[1]
         rules = [l for l in (forbidden + mandated).splitlines() if l.strip()]
-        assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in rules)
-        assert sum(l.startswith("NEVER ") for l in rules) == forbidden.count("NEVER ") == 5
+        assert all(l.startswith(("- NEVER ", "- ALWAYS ")) and l.endswith("(handoff)") for l in rules)
+        assert sum(l.startswith("- NEVER ") for l in rules) == forbidden.count("NEVER ") == 5
+        assert all(l.startswith("- NEVER ") for l in forbidden.splitlines() if l.strip())
+        assert all(l.startswith("- ALWAYS ") for l in mandated.splitlines() if l.strip())
         assert "./x-handoff/technical-environment.md" in mandated
         # The package's own rule checks (technology words) hold for the rules too.
         assert not [f for f in package.lint(text, language=language) if f.kind == "tech"]
@@ -1110,7 +1148,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
         forbidden = rules.split("## Forbidden\n")[1].split("## Mandated")[0]
         mandated = rules.split("## Mandated\n")[1]
         lines = [l for l in (forbidden + mandated).splitlines() if l.strip()]
-        assert all(l.startswith(("NEVER ", "ALWAYS ")) and l.endswith("(handoff)") for l in lines)
+        assert all(l.startswith(("- NEVER ", "- ALWAYS ")) and l.endswith("(handoff)") for l in lines)
         assert forbidden.count("NEVER ") == 8 and "./x-handoff/skill/" in forbidden
         assert "./x-handoff/mcp-spec.md" in mandated and "./x-handoff/record-rules.md" in mandated
         assert plain_rules.split("## Mandated\n")[1].strip() in mandated
@@ -1122,7 +1160,7 @@ def test_a_skill_form_prototype_puts_its_bundle_in_the_requests_and_the_rules():
     # Several prototypes: a folder each, named where the rule lines can see it (each line is copied on its own).
     rules = package.project_rules("ko", "x-handoff", ["a/", "b/"])
     assert "./x-handoff/<폴더>/skill/" in rules
-    assert len([l for l in rules.splitlines() if "`a`, `b`" in l and l.startswith("NEVER ")]) == 1
+    assert len([l for l in rules.splitlines() if "`a`, `b`" in l and l.startswith("- NEVER ")]) == 1
     assert "`a`, `b`" in package.start_prompt("en", "x-handoff", ["a/", "b/"])
     assert "`a/`, `b/`" in package.readme("ko", skill_dirs=["a/", "b/"])
 
@@ -1229,7 +1267,8 @@ def test_facts_name_only_what_the_package_holds():
     facts = _facts(package.build_prompt(language="ko", readiness=state,
                                         record=supplement.Supplement(), sources={}))
     assert set(facts) == {"topics the source material does not cover", "prototypes", "PM answers given at handoff",
-                          "PM's handoff judgment", "PM's review of the increment plan"}
+                          "PM's handoff judgment", "PM's review of the increment plan", "product context",
+                          "facts the PM said are needed only before release, not before this build"}
     records = {p["spec"].split("/")[1]: p["validation records"] for p in facts["prototypes"]}
     assert records == {"customer-inquiry-triage": [], "flight-disruption-notice": ["validation-plan.md"]}
 
@@ -1269,12 +1308,12 @@ def test_the_start_prompt_and_readme_ask_for_who_confirmed_an_external_fact_and_
     assert "who confirmed it and when" in package._README["en"]
 
 
-def test_both_requests_run_the_composer_at_minimal_depth_on_the_document():
-    """Observed (a workshop run): `/aidlc compose --depth minimal --test-strategy minimal "build it from <document>;
-    follow its parts as written"` dropped the stages the document answered and asked a handful of questions, where the
-    stock plans asked the PM to confirm what the document already states. Each request carries the flags right after
-    `/aidlc` — the engine reads them from there — and quotes the rest; the request names the document's parts to
-    follow, and the before-build questions are asked where the run starts."""
+def test_both_requests_start_the_classic_plan_at_minimal_depth_on_the_document():
+    """The requests used to run the composer, which picks again on every run: five teams starting the same package got
+    different plans. A stock scope is created as it is, so the same package yields the same plan; `classic` skips the
+    Ideation stages the package answers. Each request carries the flags right after `/aidlc` — the engine reads them from
+    there — and quotes the rest; the request names the document's parts to follow, and the before-build questions are asked
+    where the run starts. The release the requests were checked against is named, for the next version to be checked."""
     for language, starts_at, parts in (("ko", "요구사항 분석 단계에서", "그대로 따"),
                                        ("en", "in Requirements Analysis", "as written")):
         v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
@@ -1288,7 +1327,8 @@ def test_both_requests_run_the_composer_at_minimal_depth_on_the_document():
         # The third adds an increment to the code the earlier builds left, asking that increment's questions.
         assert "./x-handoff/increments.md" in requests[2] and lab["blocks"]["increment"] + ": <" in requests[2]
         assert v2.count(package.AIDLC_PLAN) == 4
-    assert package.AIDLC_PLAN == "compose --depth minimal --test-strategy minimal"
+        assert f"AI-DLC {package.AIDLC_VERIFIED}" in v2
+    assert package.AIDLC_PLAN == "--scope classic --depth minimal --test-strategy minimal"
 
 
 def test_v1_requests_start_with_its_phrase_and_carry_no_v2_plan():
@@ -1871,7 +1911,8 @@ def test_the_pm_judgment_reaches_the_prompts_and_the_ledger():
     assert facts["PM's review of the increment plan"] == {
         "plan": "confirmed by the PM", "changes the PM asks for": "HR 연동을 맨 뒤로",
         "reviewed at": "2026-12-14T00:00:00Z"}
-    assert package._labels("ko")["lock_line"] in prompt
+    # The lock is code's (start_conditions), not the model's to write.
+    assert "Do not write the lock or the prerequisites" in _flat(prompt)
     increments = package.build_increments_prompt(
         language="ko", readiness=assess(B, {}), record=record, sources={}, vision=_OPEN,
         plan=[open_rows.Increment(name="HR 연동", holds="대상 자동 지정")])
@@ -1915,3 +1956,244 @@ def test_a_citation_of_a_document_the_package_writes_is_not_outside_it():
     stray = _INC.replace("## 출시 준비\n", "## 출시 준비\n- 검토. [legal/memo.md · 결론]\n")
     assert [t for _, t in _kinds(package.lint_increments(stray, vision=_OPEN, sources=sources), "citation")] == [
         "legal/memo.md"]
+
+
+def test_builder_values_go_to_questions_or_to_the_team_never_to_do_not_use():
+    """Discovery often records that the builder's values are not requirements; the prompt says what that leaves, and the rules
+    and the start request point AI-DLC at the section code renders."""
+    for language in ("ko", "en"):
+        lab = package._labels(language)
+        prompt = _flat(package.build_prompt(language=language, readiness=assess(B, {}), record=supplement.Supplement(),
+                                            sources={}))
+        assert f'## {lab["spec"]["team_values"]}' in prompt
+        assert '"team": a value the prototype\'s builder chose' in prompt
+        assert "is never listed there, not even when the material or the ledger says" in prompt
+        mandated = package.project_rules(language, "x-handoff").split("## Mandated\n")[1]
+        assert lab["spec"]["team_values"] in mandated
+        v2 = package.start_prompt(language, "x-handoff").split("## AI-DLC v1")[0]
+        assert lab["spec"]["team_values"] in v2
+
+
+
+def test_a_feature_inside_an_existing_service_carries_its_current_state_and_what_must_not_change():
+    """AI-DLC's input guide asks work on an existing codebase for the current state and what must NOT change — Reverse
+    Engineering reads the code, not the limits. The PM says which it is; a new product carries neither section."""
+    existing = supplement.Supplement(context=supplement.Context(kind="existing"))
+    for language in ("ko", "en"):
+        lab = package._labels(language)
+        cur, keep = lab["spec"]["current_state"], lab["spec"]["must_not_change"]
+        plain = _flat(package.build_prompt(language=language, readiness=assess(B, {}), record=supplement.Supplement(),
+                                           sources={}))
+        inside = _flat(package.build_prompt(language=language, readiness=assess(B, {}), record=existing, sources={}))
+        assert f"## {cur}" not in plain and f"## {keep}" not in plain
+        assert f"## {cur}" in inside and f"## {keep}" in inside
+        assert _facts(package.build_prompt(language=language, readiness=assess(B, {}), record=existing,
+                                           sources={}))["product context"].startswith("a feature inside")
+
+        # Only an existing service's vision.md must hold them.
+        assert [t for _, t in _kinds(package.lint(_OPEN, language="ko"), "structure")] == []
+        assert {t for _, t in _kinds(package.lint(_OPEN, language="ko", existing=True), "structure")} == {
+            "현재 상태", "바꾸면 안 되는 것"}
+
+        v2 = package.start_prompt(language, "x-handoff", existing=True).split("## AI-DLC v1")[0]
+        requests = re.findall(r"```text\n(.+?)\n```", v2, re.DOTALL)
+        assert all(cur in r and keep in r for r in requests[:2])
+        assert cur not in package.start_prompt(language, "x-handoff")
+        forbidden = package.project_rules(language, "x-handoff", existing=True).split("## Forbidden\n")[1].split(
+            "## Mandated")[0]
+        assert keep in forbidden and forbidden.count("- NEVER ") == 6
+        assert keep not in package.project_rules(language, "x-handoff")
+
+
+def test_what_must_not_change_is_always_a_candidate_for_an_existing_service():
+    """Only the business knows what is off limits, so it is asked unless the material states it."""
+    words = ledger.labels("ko")["topics"]
+    lab = package._labels("ko")
+    for record, expected in ((supplement.Supplement(), False),
+                             (supplement.Supplement(context=supplement.Context(kind="existing")), True)):
+        candidates, _ = open_rows.collect(assess(B, {}), record, {}, None, lab, words, "decisions.md · 인계")
+        assert any(c.key == "topic:context.must_not_change" for c in candidates) is expected
+
+
+# ---- start conditions: what keeps the package from starting, and how it is met ----
+
+def _table(*rows):
+    lab = package._labels("ko")
+    out = []
+    for rid, question, blocks, how, until in rows:
+        out.append(open_rows.Row(id=rid, key=rid, question=question, source="s",
+                                 **open_rows.derive(lab["blocks"][blocks], how, until, lab["impact"]["na"], lab)))
+    return open_rows.Record(rows=out)
+
+
+def test_start_conditions_come_from_the_judgment_and_the_facts_to_obtain():
+    """A lock written in vision.md after the fact told the PM nothing to act on. Code lists what keeps the package from
+    starting: no judgment, a hold, and the facts to obtain that block this build with nothing to build meanwhile."""
+    table = _table(("O-01", "정답 표본은 언제 받나?", "this", "데이터 수령", "—"),
+                   ("O-02", "사진을 밖으로 보내도 되나?", "this", "외부 확인", "—"),
+                   ("O-03", "확신도 기준은?", "this", "PM 결정", "—"),            # a decision: the PM answers it, not a fact
+                   ("O-04", "금지 품목 목록은?", "this", "외부 확인", "임시 목록"),  # something to build meanwhile
+                   ("O-05", "광고 문구 검토는?", "release", "외부 확인", "—"))
+    none = package.start_conditions(supplement.Supplement(), table, "ko")
+    assert none.locked and [c.kind for c in none.conditions] == ["judgment", "prerequisite", "prerequisite"]
+    assert [c.id for c in none.conditions[1:]] == ["O-01", "O-02"]
+
+    k1, k2 = supplement.open_key("정답 표본은 언제 받나?"), supplement.open_key("사진을 밖으로 보내도 되나?")
+    record = supplement.Supplement(
+        gate=supplement.Gate(decision="check_first"),
+        open_answers={k1: supplement.OpenAnswer(question="정답 표본은 언제 받나?", text="", pending_with="데이터팀"),
+                      k2: supplement.OpenAnswer(question="사진을 밖으로 보내도 되나?", text="", release_only=True,
+                                                meanwhile="내부 시험 사진만")})
+    start = package.start_conditions(record, table, "ko")
+    # Being checked is still open, with who checks it; moved to before release is no longer this build's.
+    assert [(c.id, c.checking) for c in start.conditions] == [("O-01", "데이터팀")]
+    record.open_answers[k1] = supplement.OpenAnswer(question="정답 표본은 언제 받나?", text="12/20 받음 (데이터팀)")
+    assert not package.start_conditions(record, table, "ko").locked
+    record.gate = supplement.Gate(decision="hold")
+    assert [c.kind for c in package.start_conditions(record, table, "ko").conditions] == ["hold"]
+
+
+def test_vision_opens_its_handoff_status_with_the_start_conditions_and_drops_a_lock_the_model_wrote():
+    lab = package._labels("ko")
+    doc = "# 제목\n\n## 인계 상태\n- 잠금: PM 판단 전에는 AI-DLC를 시작하지 않는다\n- 검증: 없음. [x.md]\n\n## 요약\n본문\n"
+    locked = package.start_conditions(supplement.Supplement(), _table(("O-01", "정답 표본?", "this", "데이터 수령", "—")), "ko")
+    out = package.insert_start(doc, locked, lab)
+    status = out.split("## 인계 상태\n", 1)[1].split("## 요약", 1)[0]
+    assert status.splitlines()[1] == f"- {lab['start']['locked']}"
+    assert "  - O-01 (데이터 수령): 정답 표본?" in status and lab["start"]["judgment"] in status
+    assert "PM 판단 전에는" not in status and "- 검증: 없음. [x.md]" in status
+    # Building again does not stack the lines; once met, one line says so.
+    again = package.insert_start(out, supplement.StartConditions(), lab)
+    assert again.count(lab["start"]["locked"]) == 0 and again.count(lab["start"]["open"]) == 1
+    assert "O-01" not in again.split("## 요약")[0]
+
+
+def test_a_locked_package_has_no_request_to_paste_but_says_how_to_meet_its_conditions():
+    for language in ("ko", "en"):
+        lab = package._labels(language)
+        start = package.start_conditions(supplement.Supplement(), _table(), language)
+        text = package.start_prompt(language, "x-handoff", start=start)
+        assert "```" not in text and "/aidlc" not in text
+        assert lab["start"]["judgment"] in text
+        assert ("확인 빌드부터" if language == "ko" else "Technical check first") in text
+        assert "```text" in package.start_prompt(language, "x-handoff", start=supplement.StartConditions())
+
+
+def test_the_package_is_built_only_after_the_pm_judges_the_handoff(env):
+    client, s3, _ = env
+    _seed(client, "pkg-judge", {p: f"# {p}\n" for p in B}, judged=False)
+    r = client.post("/projects/pkg-judge/handoff/package")
+    assert r.status_code == 409 and r.json()["detail"] == "judgment_needed"
+    assert client.put("/projects/pkg-judge/handoff/supplement",
+                      json={"open_answers": {}, "gate": {"decision": "check_first"}}).status_code == 200
+    assert client.post("/projects/pkg-judge/handoff/package").status_code == 202
+    body = _wait_settled(client, "pkg-judge")
+    assert body["manifest"]["status"] == "ready"
+    view = client.get("/projects/pkg-judge/handoff/supplement").json()
+    assert view["gate"]["decision"] == "check_first" and view["start"] is not None
+
+
+def test_what_the_pm_attached_in_the_build_chat_goes_into_the_zip_as_reference(env, tmp_path):
+    """Brand tokens attached in the build chat were applied, yet the package had no `design/` — that folder holds only what
+    the web planted from the admin profile. The attachments (images and Markdown only) go under `reference/`, a folder per
+    prototype, and the README says they are reference, not code or scope."""
+    client, s3, _ = env
+    _seed(client, "pkg-ref", {p: f"# {p}\n" for p in B})
+    tree = tmp_path / "pkg-ref" / "customer-inquiry-triage" / "attachments" / "ab12cd34"
+    tree.mkdir(parents=True)
+    (tree / "brand-tokens.md").write_text("# 토큰\n주 색: 그린\n", encoding="utf-8")
+    (tree / "today.png").write_bytes(b"\x89PNG\r\n\x1a\n...")
+    client.post("/projects/pkg-ref/handoff/package")
+    body = _wait_settled(client, "pkg-ref")
+    assert "`reference/`" in body["files"]["README.md"] and "reference/" not in body["files"]["start-prompt.md"]
+
+    zf = zipfile.ZipFile(io.BytesIO(client.get("/projects/pkg-ref/handoff/package/archive").content))
+    root = "pkg-ref-handoff/"
+    assert zf.read(root + "reference/customer-inquiry-triage/ab12cd34/brand-tokens.md").decode() == "# 토큰\n주 색: 그린\n"
+    assert root + "reference/customer-inquiry-triage/ab12cd34/today.png" in zf.namelist()
+    assert not any(n.startswith(root + "prototype") for n in zf.namelist())
+
+
+def test_the_readme_numbers_the_optional_folders_after_its_list():
+    for language in ("ko", "en"):
+        plain = package.readme(language)
+        assert "`design/`" not in plain and "`reference/`" not in plain
+        both = package.readme(language, design=True, reference=True)
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. ", both, re.MULTILINE)]
+        assert numbers == list(range(1, len(numbers) + 1))
+        only = package.readme(language, reference=True)
+        assert re.search(r"^(\d+)\. `reference/`", only, re.MULTILINE).group(1) == str(numbers[-2])
+
+
+
+def test_prototype_values_with_an_empty_team_section_are_flagged():
+    """AI-DLC reads the section, finds nothing, and asks the PM about the marked values again."""
+    marked = _OPEN.replace("1. 대상을 지정해 발송한다 [PM 결정].", "1. 대상을 지정해 발송한다, 제목은 40자 [프로토타입 값].")
+    assert marked != _OPEN
+    terms = [t for _, t in _kinds(package.lint(marked), "structure")]
+    assert terms == ["개발팀이 정할 값 · [프로토타입 값]"]
+    filled = marked.replace("## 개발팀이 정할 값\n없음.\n", "## 개발팀이 정할 값\n| 항목 | 근거 |\n|---|---|\n| 제목 40자 | s |\n")
+    assert filled != marked and _kinds(package.lint(filled), "structure") == []
+    # The rule and the process bullet name both, as one instruction.
+    rules = package.project_rules("ko", "x")
+    assert "[프로토타입 값]으로 표시된 값은 PM에게 묻지 않고" in rules
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert 'not as a permission ("may be changed")' in prompt
+
+
+def test_a_question_id_the_table_lacks_is_flagged_in_both_documents_and_rewritten():
+    """The body cited O-09 and O-24, which the table did not have (second AI-DLC review, 3.3)."""
+    ids = package._table_ids(_OPEN, package._labels("ko"))
+    assert ids and "O-99" not in ids
+    known = sorted(ids)[0]
+    doc = _OPEN.replace("발송과 서명 수집이 끝까지 동작한다.", f"발송과 서명 수집이 끝까지 동작한다({known}·O-99).")
+    assert doc != _OPEN
+    assert [t for _, t in _kinds(package.lint(doc), "reference")] == ["O-99"]
+    assert _kinds(package.lint(_OPEN), "reference") == []
+    inc = "# 증분 목록\n\n- 증분 1은 O-98을 기다린다.\n"
+    assert [t for _, t in _kinds(package.lint_increments(inc, vision=_OPEN), "reference")] == ["O-98"]
+
+    # The rewrite gets the line with the table's rows, and takes a line only when the dangling ID is gone.
+    flagged = package._rewritable(doc, package._labels("ko"), ids)
+    (number, found), = [(n, f) for n, f in flagged.items() if any(x.kind == "reference" for x in f)]
+    old = doc.splitlines()[number - 1]
+    rows = [open_rows.Row(id=i, key=i, question="q", who="PM", when="빌드 전", until="—", source="s") for i in sorted(ids)]
+    prompt = package.build_rewrite_prompt(language="ko", doc=doc, flagged=flagged, sources={}, rows=rows)
+    assert f"- {known}: q" in prompt and "reference: an open-question ID" in prompt
+    kept = json.dumps({"lines": [{"line": number, "text": old}]})
+    assert package.apply_rewrites(doc, kept, flagged, ids)[1] == 0
+    fixed = json.dumps({"lines": [{"line": number, "text": old.replace("·O-99", "")}]})
+    out, accepted = package.apply_rewrites(doc, fixed, flagged, ids)
+    assert accepted == 1 and "O-99" not in out
+
+
+
+def test_a_question_sentence_does_not_name_the_build_it_blocks():
+    """The sentence is the key its answer is kept under, so it stays as written after the PM moves the row; one that said
+    "this build" then contradicted its own "blocks" cell (second AI-DLC review, 3.4)."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "Do not say in the sentence which build it blocks" in prompt
+
+
+
+def test_the_product_form_says_both_when_this_build_runs_apart_from_the_existing_flow():
+    """The PM chose "new" for a feature of an existing flow whose first build runs on its own (second AI-DLC review, 3.5)."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "this build runs on its own" in prompt and "as a point for the PM to confirm" in prompt
+
+
+
+def test_done_criteria_are_checkable_in_this_build_as_scoped():
+    """An access criterion in a build that ran on its own, with account sign-in left to the last increment, left the team to
+    invent an authentication (second AI-DLC review, 3.6)."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "Each criterion is checkable in this build as scoped." in prompt
+    assert "or move the criterion to that increment" in prompt
+
+
+
+def test_a_technical_check_says_when_it_leaves_the_largest_uncertainty_to_an_increment():
+    """The check measured time and cost while accuracy on the real taxonomy, what the value depends on, went to an increment
+    (second AI-DLC review, section 4). The PM's to decide; the package says it."""
+    prompt = _flat(package.build_prompt(language="ko", readiness=assess(B, {}), record=supplement.Supplement(), sources={}))
+    assert "the material's largest uncertainty" in prompt and "naming that increment" in prompt

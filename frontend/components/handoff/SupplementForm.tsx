@@ -19,7 +19,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { STAGE_ORDER } from "@/lib/api/handoff";
 import type {
-  Decision, GateDecision, OpenOption, OpenQuestion, SupplementQuestion, SupplementQuestionId, SupplementUpdate,
+  Decision, GateDecision, OpenOption, ProductContext, OpenQuestion, SupplementQuestion, SupplementQuestionId, SupplementUpdate,
   SupplementView,
 } from "@/lib/api/handoff";
 import type { Dict } from "@/lib/i18n";
@@ -29,7 +29,8 @@ import { sectionLabel } from "./ReadinessPanel";
 
 /** `custom` is screen state — "직접 입력" was chosen on a question with options. It is not saved.
  *  `pending_with` is the "who is confirming it" of an external-confirmation question. */
-type Draft = Record<string, { text: string; unknown: boolean; custom?: boolean; pending_with?: string }>;
+type Draft = Record<string, { text: string; unknown: boolean; custom?: boolean; pending_with?: string;
+                              release_only?: boolean; meanwhile?: string }>;
 
 function initialDraft(view: SupplementView): Draft {
   const out: Draft = {};
@@ -40,7 +41,8 @@ function initialDraft(view: SupplementView): Draft {
     const text = q.answer?.text ?? "";
     out[q.key] = { text, unknown: q.answer?.unknown ?? false,
                    custom: !!text && !q.options.some((o) => o.text === text),
-                   pending_with: q.answer?.pending_with ?? "" };
+                   pending_with: q.answer?.pending_with ?? "", release_only: q.answer?.release_only ?? false,
+                   meanwhile: q.answer?.meanwhile ?? "" };
   }
   return out;
 }
@@ -49,18 +51,20 @@ const openAll = (view: SupplementView) =>
   [...view.open_questions, ...view.open_deferred, ...view.open_answered];
 
 const filled = (d: Draft[string] | undefined) =>
-  !!d && (d.unknown || !!d.text.trim() || !!d.pending_with?.trim());
+  !!d && (d.unknown || !!d.text.trim() || !!d.pending_with?.trim() || !!d.release_only);
 
 /** The handoff judgment and the plan review as the form holds them. An empty decision is no judgment. */
 export type GateDraft = { decision: GateDecision | ""; reason: string };
 export type ReviewDraft = { confirmed: boolean; note: string };
 
-const GATE_DECISIONS: GateDecision[] = ["proceed", "anyway", "hold"];
+const GATE_DECISIONS: GateDecision[] = ["proceed", "anyway", "check_first", "hold"];
+const PRODUCT_CONTEXTS: ProductContext[] = ["new", "existing"];
 
 export function toUpdate(view: SupplementView, draft: Draft,
                          gate: GateDraft = { decision: view.gate?.decision ?? "", reason: view.gate?.reason ?? "" },
                          review: ReviewDraft = { confirmed: view.review?.confirmed ?? false,
-                                                 note: view.review?.note ?? "" }): SupplementUpdate {
+                                                 note: view.review?.note ?? "" },
+                         context: ProductContext | "" = view.context?.kind ?? ""): SupplementUpdate {
   const answers: SupplementUpdate["answers"] = {};
   for (const q of view.questions) {
     const d = draft[q.id];
@@ -76,13 +80,15 @@ export function toUpdate(view: SupplementView, draft: Draft,
     const d = draft[q.key];
     if (filled(d)) {
       open_answers[q.key] = { question: q.question, text: d.text, unknown: d.unknown,
-                              pending_with: d.pending_with ?? "" };
+                              pending_with: d.pending_with ?? "",
+                              ...(d.release_only ? { release_only: true, meanwhile: (d.meanwhile ?? "").trim() } : {}) };
     }
   }
   return {
     answers, open_answers,
     gate: gate.decision ? { decision: gate.decision, reason: gate.reason.trim() } : null,
     review: review.confirmed || review.note.trim() ? { confirmed: review.confirmed, note: review.note.trim() } : null,
+    context: context || null,
   };
 }
 
@@ -107,8 +113,13 @@ export function SupplementForm({
   const [gate, setGate] = useState<GateDraft>(() => ({ decision: view.gate?.decision ?? "", reason: view.gate?.reason ?? "" }));
   const [review, setReview] = useState<ReviewDraft>(() => ({ confirmed: view.review?.confirmed ?? false,
                                                              note: view.review?.note ?? "" }));
+  const [context, setContext] = useState<ProductContext | "">(() => view.context?.kind ?? "");
   // Handing off anyway needs its reason — the server refuses it without one.
   const gateIncomplete = gate.decision === "anyway" && !gate.reason.trim();
+  // The package is built only after the handoff judgment (server routes/handoff, "judgment_needed").
+  const judgmentMissing = !gate.decision;
+  // Moving a fact to before release needs what this build uses meanwhile — the server refuses it without.
+  const meanwhileMissing = Object.values(draft).some((d) => d.release_only && !(d.meanwhile ?? "").trim());
   // The decision whose answer is being changed (`file#number`), and the answer picked so far.
   const [revising, setRevising] = useState<string | null>(null);
   const [next, setNext] = useState("");
@@ -229,6 +240,23 @@ export function SupplementForm({
                     className={`w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] disabled:bg-slate-50 ${hint && !options.length ? "" : "mt-2"}`} />
         )}
         {external && (
+          <label className="mt-2 flex items-start gap-1.5 text-xs text-slate-600 cursor-pointer">
+            <input type="checkbox" className="mt-0.5" checked={!!d.release_only} disabled={d.unknown}
+                   onChange={(e) => set(id, { release_only: e.target.checked })} />
+            <span>{t("handoff.supp.external.releaseOnly")}
+              <span className="block text-[11px] text-slate-400">{t("handoff.supp.external.releaseOnlyHint")}</span></span>
+          </label>
+        )}
+        {external && d.release_only && (
+          <label className="block mt-1.5 ml-5 text-xs text-slate-600">
+            {t("handoff.supp.external.meanwhile")}
+            <textarea value={d.meanwhile ?? ""} maxLength={4000} rows={2}
+                      placeholder={t("handoff.supp.external.meanwhilePlaceholder")}
+                      onChange={(e) => set(id, { meanwhile: e.target.value })}
+                      className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13px]" />
+          </label>
+        )}
+        {external && (
           <label className="block mt-2 text-xs text-slate-600">
             {t("handoff.supp.external.pending")}
             <input type="text" value={d.unknown ? "" : d.pending_with ?? ""} disabled={d.unknown}
@@ -264,6 +292,35 @@ export function SupplementForm({
     <section className="max-w-[960px]">
       {/* fieldset disabled: locks every input at once for viewing members. */}
       <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+      {view.start?.locked && (
+        <div role="region" aria-labelledby="start-title"
+             className="bg-amber-50 border border-amber-200 rounded-xl px-[18px] py-3.5 mb-4 text-[13px] text-amber-950">
+          <p id="start-title" className="font-semibold">
+            {t("handoff.supp.start.title").replace("{n}", String(view.start.conditions.length))}
+          </p>
+          <p className="mt-0.5 text-xs text-amber-900">{t("handoff.supp.start.hint")}</p>
+          <ul className="mt-2 pl-5 list-disc space-y-1">
+            {view.start.conditions.map((c) => (
+              <li key={c.kind + c.key}>
+                {c.kind === "prerequisite" ? (
+                  <>
+                    <span className="mr-1.5 text-xs text-amber-800">{c.id}</span>{c.question}
+                    <span className="ml-1.5 text-xs text-amber-800">
+                      {c.how}{c.checking ? ` · ${t("handoff.supp.start.checking")}: ${c.checking}` : ""}
+                    </span>
+                    <span className="block text-xs text-amber-900">{t("handoff.supp.start.prerequisiteDo")}</span>
+                  </>
+                ) : (
+                  <>
+                    {t(c.kind === "hold" ? "handoff.supp.start.hold" : "handoff.supp.start.judgment")}
+                    <span className="block text-xs text-amber-900">{t("handoff.supp.start.judgmentDo")}</span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="bg-white border border-slate-200 rounded-xl px-[18px] py-3.5 mb-4 text-[13px]">
         <b className="text-slate-900">{t("handoff.supp.rules.title")}</b>
         <ul className="mt-1.5 pl-5 list-disc space-y-0.5 text-slate-600">
@@ -273,6 +330,20 @@ export function SupplementForm({
           <li>{t("handoff.supp.rule.unknown")}</li>
           <li>{t("handoff.supp.rule.owner")}</li>
         </ul>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5 mb-4">
+        <p id="context-title" className="text-sm font-semibold text-slate-900">{t("handoff.supp.context.title")}</p>
+        <p className="mb-2 text-xs text-slate-500">{t("handoff.supp.context.hint")}</p>
+        <div role="radiogroup" aria-labelledby="context-title" className="space-y-1">
+          {PRODUCT_CONTEXTS.map((c) => (
+            <label key={c} className="flex items-start gap-2 text-[13px] text-slate-800 cursor-pointer">
+              <input type="radio" name="context" className="mt-0.5" checked={context === c}
+                     onChange={() => setContext(c)} />
+              {t(`handoff.supp.context.${c}` as keyof Dict)}
+            </label>
+          ))}
+        </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5 mb-4">
@@ -413,13 +484,15 @@ export function SupplementForm({
         <span className="flex-1" />
         {message && <span className="text-xs text-slate-500">{message}</span>}
         {!readOnly && gateIncomplete && <span className="text-xs text-amber-700">{t("handoff.supp.gate.reasonMissing")}</span>}
+        {!readOnly && judgmentMissing && <span className="text-xs text-amber-700">{t("handoff.supp.gate.needed")}</span>}
+        {!readOnly && meanwhileMissing && <span className="text-xs text-amber-700">{t("handoff.supp.external.meanwhileMissing")}</span>}
         {!readOnly && (<>
-        <button type="button" disabled={busy || gateIncomplete} onClick={() => onSave(toUpdate(view, draft, gate, review))}
+        <button type="button" disabled={busy || gateIncomplete || meanwhileMissing} onClick={() => onSave(toUpdate(view, draft, gate, review, context))}
                 className="px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-600 disabled:opacity-45">
           {t("handoff.supp.save")}
         </button>
-        <button type="button" disabled={busy || gateIncomplete}
-                onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review))}
+        <button type="button" disabled={busy || gateIncomplete || judgmentMissing || meanwhileMissing}
+                onClick={() => onSaveAndGenerate(toUpdate(view, draft, gate, review, context))}
                 className="px-4 py-2 rounded-lg bg-violet-600 text-white text-[13px] font-bold hover:bg-violet-700 disabled:opacity-45">
           {t("handoff.supp.saveAndGenerate")}
         </button>

@@ -54,7 +54,7 @@ export interface Readiness {
  *  sentences. */
 export const SUPPLEMENT_QUESTION_IDS = [
   "problem.evidence", "problem.why_now", "goals.success", "non_goals.list",
-  "constraints.rules", "assumptions.must_be_true", "assumptions.failure_reasons",
+  "constraints.rules", "constraints.nfr", "assumptions.must_be_true", "assumptions.failure_reasons",
 ] as const;
 export type SupplementQuestionId = (typeof SUPPLEMENT_QUESTION_IDS)[number];
 
@@ -101,6 +101,10 @@ export interface OpenAnswer extends SupplementAnswer {
   question: string;
   /** Who an external confirmation question is currently being checked with. */
   pending_with: string;
+  /** The PM says this fact is needed only before release, not before this build starts. Absent on older backends. */
+  release_only?: boolean;
+  /** What this build uses meanwhile — required with `release_only`. */
+  meanwhile?: string;
 }
 
 /** An option of a pre-build decision. Only options grounded in the source come, without a
@@ -133,11 +137,35 @@ export interface OpenQuestion {
 
 /** The PM's call on handing off now. Server handoff/supplement.GateDecision: proceed (start development) · anyway (hand off
  *  although validation did not pass — needs a reason) · hold (do not start yet; vision.md says AI-DLC is locked). */
-export type GateDecision = "proceed" | "anyway" | "hold";
+export type GateDecision = "proceed" | "anyway" | "check_first" | "hold";
+
+/** One thing that keeps the last package from starting (server supplement.StartCondition). */
+export interface StartCondition {
+  kind: "judgment" | "hold" | "prerequisite";
+  id: string;
+  key: string;
+  question: string;
+  how: string;
+  checking: string;
+}
+
+export interface StartConditions {
+  locked: boolean;
+  conditions: StartCondition[];
+}
 
 export interface Gate {
   decision: GateDecision;
   reason: string;
+  updated_at: string;
+}
+
+/** Whether the product is new or a feature inside a service or workflow already in use (server
+ *  handoff/supplement.ProductContext). "existing" adds vision.md's current state and what must not change. */
+export type ProductContext = "new" | "existing";
+
+export interface Context {
+  kind: ProductContext;
   updated_at: string;
 }
 
@@ -165,14 +193,19 @@ export interface SupplementView {
   /** Absent on older backends. */
   gate?: Gate | null;
   review?: Review | null;
+  context?: Context | null;
+  /** What still keeps the last package from starting. Absent without a package or on older backends. */
+  start?: StartConditions | null;
 }
 
 export interface SupplementUpdate {
   answers: Partial<Record<SupplementQuestionId, { text: string; unknown: boolean }>>;
-  open_answers: Record<string, { question: string; text: string; unknown: boolean; pending_with?: string }>;
+  open_answers: Record<string, { question: string; text: string; unknown: boolean; pending_with?: string;
+                                  release_only?: boolean; meanwhile?: string }>;
   /** Saving replaces the record, so a judgment left out is cleared. */
   gate?: { decision: GateDecision; reason: string } | null;
   review?: { confirmed: boolean; note: string } | null;
+  context?: ProductContext | null;
 }
 
 export type PackageStatus = "generating" | "ready" | "failed" | "interrupted";
@@ -205,7 +238,7 @@ export interface Finding {
 
 /** Server handoff/package.Finding.kind. Also the order of the check list on screen. */
 export const FINDING_KINDS = [
-  "structure", "tech", "vague", "triage", "citation", "dropped", "internal",
+  "structure", "tech", "vague", "triage", "citation", "reference", "dropped", "internal",
 ] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
 

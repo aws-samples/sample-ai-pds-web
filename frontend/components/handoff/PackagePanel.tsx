@@ -168,6 +168,18 @@ export function PackagePanel({
           </button>
         </div>
       )}
+      {/* A locked package's start prompt holds no request (server package._locked_prompt): what is left, and where to meet it. */}
+      {!request && !("rollout.md" in pkg.files) && !!prompt && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 mb-3 text-[13px] text-amber-900">
+          <div className="flex-1">{t("handoff.pkg.locked")}</div>
+          {!readOnly && (
+            <button type="button" onClick={onSupplement}
+                    className="text-[13px] text-amber-800 hover:underline whitespace-nowrap">
+              {t("handoff.pkg.lockedAction")}
+            </button>
+          )}
+        </div>
+      )}
       {/* The start request sends these to Requirements Analysis, so the PM meets them again there. Said, not blocked —
           "unknown" is a valid answer and the package may go out with them open. */}
       {!!openDecisions && (

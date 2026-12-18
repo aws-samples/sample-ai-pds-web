@@ -69,10 +69,16 @@ QUESTIONS: tuple[tuple[str, str], ...] = (
     ("goals.success", "goals"),
     ("non_goals.list", "non_goals"),
     ("constraints.rules", "constraints"),
+    ("constraints.nfr", "constraints"),
     ("assumptions.must_be_true", "assumptions"),
     ("assumptions.failure_reasons", "assumptions"),
 )
 _QUESTION_IDS = frozenset(qid for qid, _ in QUESTIONS)
+#: Asked whatever the material holds. The non-functional needs: a constraints section the material covers rarely says who may
+#: see or change what, how long records are kept, how many use it at once or what may be sent outside — observed (an AI-DLC
+#: review of a real package): vision.md said all four were missing, the run skipped NFR Requirements, and the build handles
+#: photos with personal data sent to an outside model. Unanswered, it becomes a question candidate (handoff/open_rows).
+ALWAYS_ASKED = frozenset({"constraints.nfr"})
 
 #: Upper bound for one answer. The screen is a multi-line input; anything beyond this is a pasted document — that is the job of uploads.
 MAX_ANSWER_CHARS = 4000
@@ -97,20 +103,46 @@ class OpenAnswer(Answer):
     question: str = Field(max_length=MAX_QUESTION_CHARS)
     #: Who an external-confirmation question is currently being confirmed with. Counts as answered on its own, even without an answer (text).
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
+    #: The PM says this fact to obtain (an external check, data to receive, an organizational decision) is needed only before
+    #: release, not before this build starts. The model classifies what a question blocks; this is the PM's call over it, and
+    #: the next build's table follows it (open_rows.resolve). Only for facts to obtain: a PM decision is answered, not moved.
+    release_only: bool = False
+    #: What this build uses meanwhile, when the fact is needed only before release — required with it. Observed (an AI-DLC
+    #: review of a package built so): the PM moved the real category taxonomy to before release, and nothing said what this
+    #: build runs on; the run would have guessed or made a taxonomy up.
+    meanwhile: str = Field(default="", max_length=MAX_ANSWER_CHARS)
 
 
 #: The PM's handoff judgment — the gate vision.md's Handoff Status states before anything else. Observed (twenty workshop
 #: exports): validation was missing, waiting for a second round or negative far more often than passed, and a package written
 #: as if development could start hid that. The model reads the material's build decision; this is the PM's call on handing
 #: off now. proceed: start (validation met its criteria, or the PM accepts its result) · anyway: hand off although
-#: validation did not pass — with a reason · hold: do not start yet (vision.md then says AI-DLC is locked).
-GateDecision = Literal["proceed", "anyway", "hold"]
+#: validation did not pass — with a reason · check_first: start with a technical check — this build becomes increment 0, which
+#: measures on real data what validation could not reach, and the PM decides on the rest from its results (what the workshops
+#: did by hand, rewriting the package's task as a narrower one) · hold: do not start yet (vision.md then says AI-DLC is locked).
+#:
+#: **The package is not built without it** (routes/handoff): a lock written into vision.md after the fact told the PM nothing they
+#: could act on. Whether validation passed is the model's reading of the material, so code cannot tell when to ask — it always
+#: asks, and a passed validation costs one click.
+GateDecision = Literal["proceed", "anyway", "check_first", "hold"]
 MAX_REASON_CHARS = 2000
 
 
 class Gate(BaseModel):
     decision: GateDecision
     reason: str = Field(default="", max_length=MAX_REASON_CHARS)
+    updated_at: str = ""
+
+
+#: Whether the product is new or a feature inside a service or workflow already in use. The PM's call, not the model's: it
+#: decides whether vision.md carries the current state and what must not change — AI-DLC's input guide asks both of work on
+#: an existing codebase ("only you know which parts are off limits"), and Reverse Engineering reads the code, not the limits.
+#: Observed (an AI-DLC review of a real package): a feature inside an existing selling flow went out with neither.
+ProductContext = Literal["new", "existing"]
+
+
+class Context(BaseModel):
+    kind: ProductContext
     updated_at: str = ""
 
 
@@ -128,6 +160,12 @@ class Supplement(BaseModel):
     open_answers: dict[str, OpenAnswer] = {}
     gate: Gate | None = None
     review: Review | None = None
+    context: Context | None = None
+
+
+def is_existing(record: "Supplement") -> bool:
+    """The PM said the product is a feature inside a service or workflow already in use."""
+    return record.context is not None and record.context.kind == "existing"
 
 
 class AnswerIn(BaseModel):
@@ -138,6 +176,8 @@ class AnswerIn(BaseModel):
 class OpenAnswerIn(AnswerIn):
     question: str = Field(max_length=MAX_QUESTION_CHARS)
     pending_with: str = Field(default="", max_length=MAX_PENDING_CHARS)
+    release_only: bool = False
+    meanwhile: str = Field(default="", max_length=MAX_ANSWER_CHARS)
 
 
 class GateIn(BaseModel):
@@ -156,6 +196,7 @@ class SupplementUpdate(BaseModel):
     open_answers: dict[str, OpenAnswerIn] = Field(default={}, max_length=_MAX_OPEN_ANSWERS)
     gate: GateIn | None = None
     review: ReviewIn | None = None
+    context: ProductContext | None = None
 
 
 class OpenQuestion(BaseModel):
@@ -216,6 +257,24 @@ class OpenQuestionView(BaseModel):
     options: list[Option] = []
 
 
+class StartCondition(BaseModel):
+    """One thing that keeps the package from starting (package.start_conditions). judgment: the PM has not judged the handoff ·
+    hold: the PM holds it · prerequisite: a fact to obtain that blocks this build with nothing to build meanwhile."""
+    kind: Literal["judgment", "hold", "prerequisite"]
+    #: For a prerequisite: its row in the question table, and the key its answer is stored under.
+    id: str = ""
+    key: str = ""
+    question: str = ""
+    how: str = ""
+    #: Who it is being checked with, as the handoff tab recorded it.
+    checking: str = ""
+
+
+class StartConditions(BaseModel):
+    locked: bool = False
+    conditions: list[StartCondition] = []
+
+
 class SupplementView(BaseModel):
     #: Whether a last package exists. Without one, the open decisions cannot be read yet.
     has_package: bool = False
@@ -233,6 +292,9 @@ class SupplementView(BaseModel):
     decisions: list[Decision] = []
     gate: Gate | None = None
     review: Review | None = None
+    context: Context | None = None
+    #: What still keeps the last package from starting. None without a package.
+    start: StartConditions | None = None
 
 
 class InvalidSupplement(ValueError):
@@ -261,7 +323,7 @@ def view(readiness: Readiness, record: Supplement,
     superseded: list[QuestionView] = []
     for qid, section in QUESTIONS:
         entry = QuestionView(id=qid, section=section, answer=record.answers.get(qid))
-        if section in open_sections:
+        if section in open_sections or qid in ALWAYS_ASKED:
             active.append(entry)
         elif entry.answer is not None:
             superseded.append(entry)
@@ -281,7 +343,8 @@ def view(readiness: Readiness, record: Supplement,
     return SupplementView(has_package=has_package, questions=active, superseded=superseded,
                           open_questions=list(asked.values()),
                           open_deferred=list(deferred.values()), open_answered=answered,
-                          decisions=decisions or [], gate=record.gate, review=record.review)
+                          decisions=decisions or [], gate=record.gate, review=record.review,
+                          context=record.context)
 
 
 def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = None) -> Supplement:
@@ -297,6 +360,8 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
         raise InvalidSupplement(f"malformed open-question keys: {bad_open}")
     if update.gate is not None and update.gate.decision == "anyway" and not update.gate.reason.strip():
         raise InvalidSupplement("handing off anyway needs a reason")
+    if any(a.release_only and not a.meanwhile.strip() for a in update.open_answers.values()):
+        raise InvalidSupplement("needed only before release needs what this build uses meanwhile")
     stamp = now or _now()
     answers: dict[str, Answer] = {}
     for qid, given in update.answers.items():
@@ -305,10 +370,26 @@ def apply(previous: Supplement, update: SupplementUpdate, *, now: str | None = N
     open_answers: dict[str, OpenAnswer] = {}
     for key, given in update.open_answers.items():
         pending = " ".join(given.pending_with.split())
-        if (kept := _kept(previous.open_answers.get(key), given, stamp, pending)) is not None:
-            open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), **kept)
+        old = previous.open_answers.get(key)
+        kept = _kept(old, given, stamp, pending)
+        if kept is None and given.release_only:
+            kept = {"text": "", "unknown": False, "pending_with": pending,
+                    "updated_at": old.updated_at if old is not None and old.release_only else stamp}
+        if kept is not None:
+            meanwhile = given.meanwhile.strip() if given.release_only else ""
+            if old is not None and (old.release_only != given.release_only or old.meanwhile != meanwhile):
+                kept["updated_at"] = stamp
+            open_answers[key] = OpenAnswer(question=" ".join(given.question.split()), release_only=given.release_only,
+                                           meanwhile=meanwhile, **kept)
     return Supplement(answers=answers, open_answers=open_answers,
-                      gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp))
+                      gate=_gate(previous.gate, update.gate, stamp), review=_review(previous.review, update.review, stamp),
+                      context=_context(previous.context, update.context, stamp))
+
+
+def _context(old: Context | None, given: ProductContext | None, stamp: str) -> Context | None:
+    if given is None:
+        return None
+    return Context(kind=given, updated_at=old.updated_at if old is not None and old.kind == given else stamp)
 
 
 def _gate(old: Gate | None, given: GateIn | None, stamp: str) -> Gate | None:

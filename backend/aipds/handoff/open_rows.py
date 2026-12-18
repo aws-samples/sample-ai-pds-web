@@ -42,13 +42,22 @@ Kind = Literal["spec", "reconcile", "topic", "handoff", "quote"]
 #: Why a candidate may leave the table. decided: the material or the ledger already settles it (cited) · answered: the PM
 #: answered it on the handoff tab · duplicate: another candidate asks the same (named) · out_of_scope: it is only about a
 #: feature outside the first release · not_product: a spec's open item about how the spec or its build record was written ·
+#: team: a value the prototype's builder chose that the development team sets without asking (a display or format value) ·
 #: source_changed: a quote-backed row whose quote is no longer in the material (set by code, never by the model).
-Reason = Literal["decided", "answered", "duplicate", "out_of_scope", "not_product", "source_changed"]
-_MODEL_REASONS = frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product"})
+#:
+#: **Why "team" exists.** A spec of record lists the builder's own values under its open questions, and Discovery often
+#: records that they are not requirements. Observed (an AI-DLC workshop on a real package): with only "a question" or
+#: "decided" to choose from, the model closed most of them as decided and listed them under Do Not Use — so AI-DLC's
+#: Functional Design asked for title lengths, memo limits and list sizes again, Unit after Unit, and the answers were the
+#: recommendations 80-100% of the time. Those values are the team's to set; the ones that decide an amount, a judgment or a key
+#: metric stay questions (vision rule 12). Code renders what this reason closes as its own section of vision.md.
+Reason = Literal["decided", "answered", "duplicate", "out_of_scope", "not_product", "team", "source_changed"]
+_MODEL_REASONS = frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product", "team"})
 #: Which reasons each kind may be closed with. What the PM declared open on the handoff tab and a spec that lags its history are
 #: facts, not judgments — only the PM or Discovery closes them.
 _CLOSABLE: dict[str, frozenset[str]] = {
-    "spec": frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product"}),
+    # Only a spec's open item can be a builder's value; what the PM declared open stays the PM's.
+    "spec": frozenset({"decided", "answered", "duplicate", "out_of_scope", "not_product", "team"}),
     "topic": frozenset({"decided", "answered"}),
     "quote": frozenset({"decided", "answered", "duplicate", "out_of_scope"}),
     "reconcile": frozenset(),
@@ -112,6 +121,9 @@ class Closed(BaseModel):
     question: str
     reason: Reason
     by: str = ""
+    #: Where the material raises it (the candidate's source). What the team-set values section cites. Empty in a record
+    #: from before it.
+    source: str = ""
 
 
 class Record(BaseModel):
@@ -150,10 +162,13 @@ def _hash(*parts: str) -> str:
 #: questions" and ko projects translate the heading, so both languages' usual words are read. A heading not on this list leaves its
 #: items to quote-backed additions.
 _SPEC_OPEN = re.compile(
-    r"^(#{2,4})\s+(?:\d+[.)]\s*)?(미해결 질문|열린 질문|미결 사항|미해결 사항|"
+    # "미결 질문" is the heading spec-as-built.md writes its builder decisions under; without it they never became candidates
+    # and Values the Team Sets came out empty (second AI-DLC review, 3.2).
+    r"^(#{2,4})\s+(?:\d+[.)]\s*)?(미해결 질문|미결 질문|열린 질문|미결 사항|미해결 사항|"
     r"open questions|unresolved questions|open issues)\s*$", re.IGNORECASE)
 _HEADING = re.compile(r"^(#{1,6})\s")
-_ITEM = re.compile(r"^(?:\d+[.)]|[-*+])\s+(.+)$")
+#: A list item: "1." or "1)", a sub-number such as spec-as-built's "21-1.", or a bullet.
+_ITEM = re.compile(r"^(?:\d+(?:-\d+)*[.)]|[-*+])\s+(.+)$")
 
 
 def spec_items(text: str) -> list[tuple[str, str]]:
@@ -167,6 +182,12 @@ def spec_items(text: str) -> list[tuple[str, str]]:
         if not level:
             if found := _SPEC_OPEN.match(line.strip()):
                 level, heading = len(found.group(1)), found.group(2)
+            continue
+        if head:
+            # A subsection (spec-as-built's "### 빌더 결정") ends the item before it; it is not part of its text.
+            if current:
+                out.append((heading, current))
+            current = ""
             continue
         item = _ITEM.match(line)
         if item and not line.startswith((" ", "\t")):
@@ -202,9 +223,14 @@ def collect(readiness: Readiness, record: supplement_mod.Supplement, material: M
     open_sections = {s.key for s in readiness.sections if s.status in ("partial", "missing")}
     for qid, section in supplement_mod.QUESTIONS:
         answer = record.answers.get(qid)
-        if section in open_sections and (answer is None or answer.unknown):
+        if (section in open_sections or qid in supplement_mod.ALWAYS_ASKED) and (answer is None or answer.unknown):
             candidates.append(Candidate(key="topic:" + qid, kind="topic", text=topics.get(qid, qid),
                                         source=ledger_handoff if answer else lab["missing"]))
+    # A feature inside an existing service: what it must not change is a fact only the business knows, so it is always a
+    # candidate — closed as decided where the material states it, a question where it does not.
+    if supplement_mod.is_existing(record):
+        qid = "context.must_not_change"
+        candidates.append(Candidate(key="topic:" + qid, kind="topic", text=topics.get(qid, qid), source=lab["missing"]))
     declared: list[Candidate] = []
     for key, a in record.open_answers.items():
         if a.unknown or (a.pending_with and not a.text):
@@ -281,7 +307,8 @@ def split_reply(text: str) -> tuple[dict, str]:
 
 
 def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Closed],
-            material: Mapping[str, str], ledger: str, lab: Mapping) -> Record:
+            material: Mapping[str, str], ledger: str, lab: Mapping,
+            release_only: Mapping[str, str] | None = None) -> Record:
     """Checks the model's classification and builds the table's rows. Nothing the model says is taken without its grounds:
     a candidate it does not place stays as a conservative row, a closing reason that does not hold reopens it, and an addition whose
     quote is not in the named file is dropped."""
@@ -347,7 +374,8 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
             if target is None or target.key not in seen_keys:
                 continue
         placed.add(cid)
-        out_closed.append(Closed(key=c.key, question=c.question or c.text, reason=cast(Reason, reason), by=by))
+        out_closed.append(Closed(key=c.key, question=c.question or c.text, reason=cast(Reason, reason), by=by,
+                                 source=c.source))
 
     for cid, c in by_cid.items():
         if cid in placed:
@@ -358,6 +386,17 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
         add(Row(id="", key=c.key, question=(c.question or c.text)[:_MAX_QUESTION_CHARS],
                 **derive(lab["blocks"]["this"], how, "—", lab["impact"]["na"], lab),
                 checking=c.checking, source=c.source, quote=c.quote, file=c.file))
+
+    # The PM moved these facts to obtain to before release (supplement.OpenAnswer.release_only), with what this build uses
+    # meanwhile: that call stands over the model's classification, and the PM's words are the row's "meanwhile". Only for facts
+    # to obtain — a PM decision stays where the model put it.
+    moved = release_only or {}
+    for row in rows:
+        key = supplement_mod.open_key(row.question)
+        if key in moved and row.who == lab["external"]:
+            until = f"{lab['pm']}: {moved[key]}" if moved[key] else row.until
+            for name, value in derive(lab["blocks"]["release"], row.how, until, row.impact, lab).items():
+                setattr(row, name, value)
 
     number = 0
     for row in rows:
@@ -499,6 +538,18 @@ def render(record: Record, lab: Mapping) -> str:
     return head + ("\n" + body if body else "")
 
 
+def render_team(record: Record, lab: Mapping) -> str:
+    """The team-set values section's body: a fixed line on how to use them, then one row per candidate closed as "team" — its
+    text as the material gives it (the value and the prototype's choice), with its source. Code's, like the question table."""
+    rows = [c for c in record.closed if c.reason == "team"]
+    if not rows:
+        return lab["team_none"]
+    columns = lab["team_columns"]
+    head = "| " + " | ".join(columns) + " |\n|" + "---|" * len(columns)
+    body = "\n".join(f"| {_cell(c.question)} | {_cell(c.source)} |" for c in rows)
+    return lab["team_intro"] + "\n\n" + head + "\n" + body
+
+
 def _cell(text: str) -> str:
     return " ".join(text.replace("|", "\\|").split())
 
@@ -519,3 +570,28 @@ def insert(doc: str, table: str) -> str:
             tail = ["", *lines[end:]] if end < len(lines) else []
             return "\n".join([*lines[:i + 1], "", table, *tail]) + "\n"
     return "\n".join([*lines, "", "## Questions", "", table]) + "\n"
+
+
+def insert_section(doc: str, title: str, body: str, after: str) -> str:
+    """vision.md with the level-2 section `title` holding `body` — whatever the model wrote there goes. Without that section
+    it goes right after the section `after`, else at the end."""
+    lines = doc.rstrip("\n").splitlines()
+
+    def find(name: str) -> int:
+        return next((i for i, line in enumerate(lines) if re.fullmatch(rf"##\s+{re.escape(name)}\s*", line.strip(),
+                                                                       re.IGNORECASE)), -1)
+
+    def end_of(i: int) -> int:
+        return next((j for j in range(i + 1, len(lines)) if (h := _HEADING.match(lines[j])) and len(h.group(1)) <= 2),
+                    len(lines))
+    at = find(title)
+    if at >= 0:
+        end = end_of(at)
+        tail = ["", *lines[end:]] if end < len(lines) else []
+        return "\n".join([*lines[:at + 1], "", body, *tail]) + "\n"
+    anchor = find(after)
+    if anchor < 0:
+        return "\n".join([*lines, "", f"## {title}", "", body]) + "\n"
+    end = end_of(anchor)
+    tail = ["", *lines[end:]] if end < len(lines) else []
+    return "\n".join([*lines[:end], "", f"## {title}", "", body, *tail]) + "\n"

@@ -18,6 +18,7 @@ from pathlib import Path
 from aipds.pathsafe import read_bytes_beneath
 from aipds.project_bundle import SOURCE_EXCLUDED_DIRS, source_excluded
 from aipds.proto import design_sync
+from aipds.proto.attachments import ATTACHMENTS_DIR
 from aipds.proto.store import PrototypeStore, local_entries, source_prefix
 from aipds.s3store import S3StoreLike
 
@@ -53,6 +54,48 @@ async def design_entries(*, build_dir: Path, s3: S3StoreLike, slug: str) -> dict
     if design_sync.THEME_FILENAME not in found or design_sync.DESIGN_FILENAME not in found:
         return {}
     return {design_sync.DESIGN_FILENAME: found[design_sync.DESIGN_FILENAME]}
+
+
+async def attachment_entries(*, build_dir: Path, s3: S3StoreLike, slug: str) -> dict[str, bytes]:
+    """The files the PM attached in the build chat (proto/attachments: images and Markdown only) → their path under
+    `attachments/` → bytes. Same source as `design_entries` — the local build tree first, else the current generation in S3.
+
+    A brand guide or a capture of today's screens the PM attached reached the prototype only this way: observed (an AI-DLC
+    review of a real package), brand tokens attached in the chat were applied, yet the package had no `design/`, which holds
+    only what the web planted from the admin profile.
+    """
+    found = await asyncio.to_thread(_local_attachments, build_dir)
+    return found if found else await _stored_attachments(s3, slug)
+
+
+def _local_attachments(build_dir: Path) -> dict[str, bytes]:
+    root = build_dir / ATTACHMENTS_DIR
+    if not root.is_dir():
+        return {}
+    out: dict[str, bytes] = {}
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        rel = path.relative_to(build_dir).as_posix()
+        try:
+            out[rel] = read_bytes_beneath(build_dir, rel)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+async def _stored_attachments(s3: S3StoreLike, slug: str) -> dict[str, bytes]:
+    current = await PrototypeStore(s3).current(slug)
+    if current is None:
+        return {}
+    prefix = f"{source_prefix(slug)}{current['gen']:06d}/"
+    out: dict[str, bytes] = {}
+    for key in sorted(await s3.list(prefix + ATTACHMENTS_DIR + "/")):
+        try:
+            out[key[len(prefix):]] = await s3.get_bytes(key)
+        except FileNotFoundError:
+            continue
+    return out
 
 
 def _local_design(build_dir: Path, names: tuple[str, ...]) -> dict[str, bytes]:
