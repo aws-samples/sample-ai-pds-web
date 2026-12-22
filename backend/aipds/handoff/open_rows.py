@@ -169,13 +169,25 @@ _SPEC_OPEN = re.compile(
 _HEADING = re.compile(r"^(#{1,6})\s")
 #: A list item: "1." or "1)", a sub-number such as spec-as-built's "21-1.", or a bullet.
 _ITEM = re.compile(r"^(?:\d+(?:-\d+)*[.)]|[-*+])\s+(.+)$")
+#: The number a spec gives its own item ("B17. ", "C1) "). Question numbers (Q3) are citations and stay.
+_ITEM_NUMBER = re.compile(r"^(?!Q\d)[A-Z]{1,2}\d{1,2}[.)]\s+(?=\S)")
+
+
+def unnumbered(text: str) -> str:
+    """An item's text without the spec's own number, for what code writes into vision.md. Observed (a workshop run): a spec
+    numbered its builder decisions B1 to B56, code copied them into Values the Team Sets after the flagged lines had been
+    rewritten, and every regeneration was flagged for the same 23 numbers. The model still sees the number (`Candidate.text`):
+    other files refer to the item by it."""
+    return _ITEM_NUMBER.sub("", text)
 
 
 def spec_items(text: str) -> list[tuple[str, str]]:
     """(heading, item) for each top-level list item under a spec's open-questions section."""
     out: list[tuple[str, str]] = []
     level, heading, current = 0, "", ""
+    gap = False  # a blank line since the item's last line
     for line in text.splitlines():
+        after_gap, gap = gap, not line.strip()
         head = _HEADING.match(line)
         if level and head and len(head.group(1)) <= level:
             break
@@ -194,6 +206,11 @@ def spec_items(text: str) -> list[tuple[str, str]]:
             if current:
                 out.append((heading, current))
             current = item.group(1).strip()
+        elif current and after_gap and line.strip() and not line.startswith((" ", "\t")):
+            # An unindented paragraph after a blank line is not the item's: spec-as-built introduces each build's decisions
+            # with one ("`… gen 2`:"), and it ended up at the end of the item before it.
+            out.append((heading, current))
+            current = ""
         elif current and line.strip():
             current += " " + line.strip()
     if current:
@@ -339,7 +356,7 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
                 continue
             placed.add(cid)
             source = _one_line(q.get("source"))
-            add(Row(id=rid, key=c.key, question=c.question or question or c.text[:_MAX_QUESTION_CHARS],
+            add(Row(id=rid, key=c.key, question=c.question or question or unnumbered(c.text)[:_MAX_QUESTION_CHARS],
                     **cells, checking=c.checking,
                     source=source if source and grounded(source, known) else c.source,
                     quote=c.quote, file=c.file))
@@ -383,7 +400,7 @@ def resolve(reply: Mapping, candidates: Sequence[Candidate], closed: Sequence[Cl
         # Not placed, or closed without grounds: a conservative row — it blocks this build and has no default. Whoever reads it
         # can still answer it.
         how = lab["how"]["external"] if c.checking else lab["how"]["pm"]
-        add(Row(id="", key=c.key, question=(c.question or c.text)[:_MAX_QUESTION_CHARS],
+        add(Row(id="", key=c.key, question=(c.question or unnumbered(c.text))[:_MAX_QUESTION_CHARS],
                 **derive(lab["blocks"]["this"], how, "—", lab["impact"]["na"], lab),
                 checking=c.checking, source=c.source, quote=c.quote, file=c.file))
 
@@ -546,7 +563,7 @@ def render_team(record: Record, lab: Mapping) -> str:
         return lab["team_none"]
     columns = lab["team_columns"]
     head = "| " + " | ".join(columns) + " |\n|" + "---|" * len(columns)
-    body = "\n".join(f"| {_cell(c.question)} | {_cell(c.source)} |" for c in rows)
+    body = "\n".join(f"| {_cell(unnumbered(c.question))} | {_cell(c.source)} |" for c in rows)
     return lab["team_intro"] + "\n\n" + head + "\n" + body
 
 
