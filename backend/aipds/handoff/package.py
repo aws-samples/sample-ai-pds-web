@@ -1545,16 +1545,31 @@ def lint(doc: str, *, language: str = "ko", sources: Sequence[str] = (),
     lab = _labels(language)
     known = _known(sources)
     findings: list[Finding] = _lint_structure(doc, language, existing)
+    copied = _team_lines(doc, lab)
     for number, line in enumerate(doc.splitlines(), start=1):
         if line.startswith("#"):
             continue
-        findings += _lint_words(line, number)
+        if number not in copied:
+            findings += _lint_words(line, number)
         findings += [Finding(file=VISION, line=number, term=path, kind="citation")
                      for path in _unresolved(line, known)]
     findings += _lint_open(doc, lab, known, plan)
     findings += _lint_dropped(doc, language, carried, answered)
     findings += _lint_refs(doc, lab, _table_ids(doc, lab), VISION)
     return sorted(findings, key=lambda f: f.line)
+
+
+def _team_lines(doc: str, lab: dict) -> set[int]:
+    """Table rows of Values the Team Sets. Code copies them from the spec word for word, each with its source, so a word check
+    there flags the original's wording, which no regeneration can change."""
+    out: set[int] = set()
+    inside = False
+    for number, line in enumerate(doc.splitlines(), start=1):
+        if re.match(r"#{1,2}\s", line):
+            inside = line.lstrip("# ").strip().lower() == lab["spec"]["team_values"].lower()
+        elif inside and line.startswith("|"):
+            out.add(number)
+    return out
 
 
 #: An open-question ID in prose ("O-09").

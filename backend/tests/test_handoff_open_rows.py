@@ -6,7 +6,7 @@ import json
 import pytest
 
 from aipds.handoff import open_rows, supplement
-from aipds.handoff.package import _labels
+from aipds.handoff.package import _labels, lint
 from aipds.handoff.readiness import assess
 from test_handoff_readiness import A1, D
 
@@ -289,3 +289,50 @@ def test_the_builder_decisions_spec_as_built_lists_under_its_open_questions_beco
     assert [item for _, item in open_rows.spec_items(text)] == [
         "제목 길이: 지시 40자, 입력 상한 60자", "피드백 메모: 최대 200자", "메모 대상: 하나만",
         "다시 생성할 때 사진을 다시 보내지 않는다"]
+
+
+_NUMBERED_SPEC = """# Spec as Built
+
+## 열린 질문
+
+### B. 빌더 결정
+
+`2026-01-01 10:00 UTC · gen 1`에서:
+- **B1.** 메모는 200자까지
+- **B2.** 표 정렬: 이름 순
+  이름이 같으면 번호 순
+
+  같은 번호는 없음
+
+`2026-01-02 10:00 UTC · gen 2`에서:
+- **B3.** 줄 간격 1.6 (B1 유지)
+
+(B1–B3 중 검증이 다룬 것은 없다.)
+"""
+
+
+def test_a_paragraph_after_the_list_is_not_part_of_the_item_before_it():
+    assert [item for _, item in open_rows.spec_items(_NUMBERED_SPEC)] == [
+        "**B1.** 메모는 200자까지", "**B2.** 표 정렬: 이름 순 이름이 같으면 번호 순 같은 번호는 없음",
+        "**B3.** 줄 간격 1.6 (B1 유지)"]
+
+
+def test_a_specs_own_item_numbers_stay_out_of_what_code_writes():
+    """The model reads the number (other files refer to the item by it); the team's table and a fallback row do not show it."""
+    material = {SPEC: _NUMBERED_SPEC}
+    candidates, _ = _collect(material=material)
+    assert candidates[0].text == "B1. 메모는 200자까지"
+    reply = {"closed": [{"from": "C1", "reason": "team"}, {"from": "C3", "reason": "team"}]}
+    table = open_rows.resolve(reply, candidates, [], material, LEDGER, LAB)
+    assert table.rows[0].question.startswith("표 정렬")
+    body = open_rows.render_team(table, LAB)
+    assert "| 메모는 200자까지 |" in body and "| 줄 간격 1.6 (B1 유지) |" in body
+    # A reference inside the copied text is the original's wording: not flagged there, still flagged in the prose.
+    doc = f"# P\n\n## {LAB['spec']['team_values']}\n\n{body}\n\n## {LAB['spec']['do_not_use']}\n- B1 값\n"
+    assert [f.term for f in lint(doc) if f.kind == "internal"] == ["B1"]
+
+
+def test_only_a_leading_item_number_is_removed():
+    assert open_rows.unnumbered("C1) 색") == "색"
+    for text in ("Q3. 질문", "M365 연결", "B1 유지", "A4 용지"):
+        assert open_rows.unnumbered(text) == text
