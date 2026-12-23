@@ -1,7 +1,9 @@
 [project]
 name = "aipds"
 version = "0.1.0"
-requires-python = ">=3.11"
+# 3.11.5, not 3.11: patched soupsieve (via beautifulsoup4) requires it. A lower floor makes
+# uv.lock keep a second, vulnerable soupsieve 2.10 for 3.11.0-3.11.4.
+requires-python = ">=3.11.5"
 # PEP 639 SPDX 표현식(문자열). 구형 setuptools(<77)는 이 자리에 테이블만 받으므로
 # `pip install -e .`를 --no-build-isolation으로 돌리면 깨진다 — 격리 빌드를 쓸 것.
 license = "MIT-0"
