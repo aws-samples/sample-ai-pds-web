@@ -335,9 +335,10 @@ assert.ok(!outputs.ClientSecret, 'client secret must NOT be a CfnOutput');
 // --- References the stack exposes (used by HostingStack). ---
 assert.ok(stack.userPool, 'userPool must be exposed');
 assert.ok(stack.userPoolClient, 'userPoolClient must be exposed');
-assert.ok(
-  stack.hostedUiDomain.includes('auth.ap-northeast-2.amazoncognito.com'),
-  `hostedUiDomain must be the full auth domain, got ${stack.hostedUiDomain}`,
+assert.strictEqual(
+  stack.hostedUiDomain,
+  'aipds-123456789012-ap-northeast-2.auth.ap-northeast-2.amazoncognito.com',
+  'hostedUiDomain must be the full auth domain',
 );
 
 console.log('OK  auth stack: no-self-signup + alias username + groups + managed login v2 + code-only client + self-service scope + NoEcho seed password param + per-account seed pairing (create/suppress, temporary password via Ref, no reset-on-redeploy, correct group)');
