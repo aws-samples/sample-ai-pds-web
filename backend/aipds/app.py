@@ -26,7 +26,7 @@ from aipds.agent.claude_driver import ClaudeDriver
 from aipds.cli_settings import cli_model_id
 from aipds.s3store import S3Store, S3StoreLike
 from aipds.project_store import restore_projects
-from aipds.pathsafe import reject_unsafe_segment
+from aipds.pathsafe import beneath
 from aipds.turn_job import TurnJobs
 from aipds.turn_marker import save_marker
 from aipds.token_usage import UsageRecorder
@@ -442,7 +442,7 @@ async def purge_local_workspace(project_id: str) -> None:
     in node_modules is reported as success, the documents remain while we say "deleted".
     `ProtoHost.purge` has the same shape for the same reason.
 
-    **`reject_unsafe_segment` comes first.** This is a spot where a single URL parameter
+    **`beneath` comes first** (one ordinary segment, inside the root). This is a spot where a single URL parameter
     becomes a directory name, and `pathlib` does not normalize, so `".."` really is the
     parent — without validation, deleting one project becomes an rmtree of all of
     `workspaces/`. The route blocks it too (that is the first line of defense), but a
@@ -451,8 +451,7 @@ async def purge_local_workspace(project_id: str) -> None:
     The agent home (per-project CLI config dir — transcripts and session state) is deleted
     here too. If left behind, the first turn of a project recreated with the same id would `--resume` the old conversation.
     """
-    reject_unsafe_segment(project_id)
-    target = _workspaces_dir() / project_id
+    target = beneath(_workspaces_dir(), project_id)
     if target.is_dir():
         await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
         if target.exists():

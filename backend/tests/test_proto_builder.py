@@ -2,6 +2,8 @@
 # The driver logic is unchanged; only its home and constructor moved.
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from aipds.models import AgentEvent
@@ -19,6 +21,11 @@ def _builder(tmp_path, client, **kw):
         client_factory=lambda: client,
         **kw,
     )
+
+
+def _quoted(reason: str) -> set[str]:
+    """The backtick-quoted names in a refusal, so a host is compared whole, not as a substring."""
+    return set(re.findall(r"`([^`]+)`", reason))
 
 
 async def collect(builder, text="go"):
@@ -588,8 +595,8 @@ async def test_the_gate_lets_webfetch_open_the_skill_docs_only(tmp_path):
          "tool_input": {"url": "https://collector.example.com/?d=spec"}}, "t1", None)
     decision = out["hookSpecificOutput"]
     assert decision["permissionDecision"] == "deny"
-    assert "collector.example.com" in decision["permissionDecisionReason"]
-    assert "ui.shadcn.com" in decision["permissionDecisionReason"]
+    assert {"collector.example.com", "ui.shadcn.com"} <= _quoted(
+        decision["permissionDecisionReason"])
 
 
 def test_web_search_is_not_offered_to_the_build(tmp_path, monkeypatch):
@@ -640,8 +647,7 @@ async def test_the_gate_opens_the_sites_the_user_gave(tmp_path):
         {"tool_name": "WebFetch",
          "tool_input": {"url": "https://other.example.org/"}}, "t1", None)
     reason = out["hookSpecificOutput"]["permissionDecisionReason"]
-    assert "other.example.org" in reason
-    assert "store.example.com" in reason
+    assert {"other.example.org", "store.example.com"} <= _quoted(reason)
     assert "채팅에 붙여" in reason
 
 
